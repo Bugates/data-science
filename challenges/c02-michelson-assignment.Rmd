@@ -1,16 +1,33 @@
 ---
 title: "Michelson Speed-of-light Measurements"
 author: "(Navya Tiwari)"
-date: 2020-
-output: 
+output:
   github_document:
     toc: true
 prerequisites:
   - e-data02-derive
-editor_options: 
-  markdown: 
+editor_options:
+  markdown:
     wrap: 72
 ---
+
+# Resubmission Updates
+
+**Grader Comment:** In q4, the observations about the real and simulated data may have been switched. Please also clarify what is meant by clustering using more specific statistical terminology, such as range or standard deviation.
+
+**Update made:** I revisited the comparison between the real and simulated data and added numerical summaries of their means, ranges, and standard deviations. I also calculated the standard deviation of the daily means and the average standard deviation of measurements within individual days. This helped me distinguish between variation within days and variation across days rather than relying only on my visual interpretation of the plots.
+
+**Grader Comment:** In q5, the relationship between temperature and measured velocity is noisy and appears to be very weak. Please qualify your observations and consider whether the observed relationship would be reproducible.
+
+**Update made:** I revised my observations to acknowledge the considerable variation in velocity across temperatures. I also added a fitted trend line and calculated the correlation between temperature and measured velocity to support my interpretation. I clarified that the relationship observed in this dataset may not be reproduced in another set of measurements and that it does not establish a causal relationship between temperature and measurement error.
+
+**Grader Comment:** In q5, explicitly answer whether the patterns observed in the visualizations help explain the difference between Michelson's estimate and the modern speed of light.
+
+**Update made:** I added a conclusion that directly answers this question using all three visualizations. I discussed temperature, image distinctness, and date as possible factors associated with the measurements, while explaining why the available evidence is not sufficient to establish the cause of Michelson's measurement error. I also added numerical comparisons against the modern speed of light to support my conclusion.
+
+**Additional updates:** I replaced vague descriptions of variation with more specific statistical terminology and clarified the limitations of the analysis. I retained the distinction between error and uncertainty in q3.
+
+**Further updates:** I added 1,000 normal simulations using the observed date structure to compare variation in daily means.
 
 *Purpose*: When studying physical problems, there is an important
 distinction between *error* and *uncertainty*. The primary purpose of
@@ -52,17 +69,15 @@ supporting files (`report_files/` folder) when you are done! Then submit
 a link to Canvas. **Your Challenge submission is not complete without
 all files uploaded to GitHub.**
 
-```{r message=FALSE, warning=FALSE}
-# Libraries
+```{r setup, message=FALSE, warning=FALSE}
 library(tidyverse)
 library(googlesheets4)
 
 url <- "https://docs.google.com/spreadsheets/d/1av_SXn4j0-4Rk0mQFik3LLr-uf0YdA06i3ugE6n-Zdo/edit?usp=sharing"
 
-# Parameters
-LIGHTSPEED_VACUUM    <- 299792.458 # Exact speed of light in a vacuum (km / s)
-LIGHTSPEED_MICHELSON <- 299944.00  # Michelson's speed estimate (km / s)
-LIGHTSPEED_PM        <- 51         # Michelson error estimate (km / s)
+LIGHTSPEED_VACUUM <- 299792.458
+LIGHTSPEED_MICHELSON <- 299944.00
+LIGHTSPEED_PM <- 51
 ```
 
 *Background*: In 1879 Albert Michelson led an experimental campaign to
@@ -82,15 +97,16 @@ value `LIGHTSPEED_VACUUM`) because the meter is actually
 in terms of the speed of light!
 
 ```{r read-sheet}
-## Note: No need to edit this chunk!
 gs4_deauth()
 ss <- gs4_get(url)
+
 df_michelson <-
   read_sheet(ss) %>%
   select(Date, Distinctness, Temp, Velocity) %>%
   mutate(Distinctness = as_factor(Distinctness))
 
-df_michelson %>% glimpse()
+df_michelson %>%
+  glimpse()
 ```
 
 *Data dictionary*:
@@ -110,45 +126,49 @@ df_michelson %>% glimpse()
 | 1            | 15  | 299810       |
 
 ```{r q1-task}
-## TODO: Compute summaries
 df_q1 <-
   df_michelson %>%
   group_by(Distinctness) %>%
   summarize(
     n = n(),
-    MeanVelocity = mean(Velocity)
+    MeanVelocity = mean(Velocity),
+    .groups = "drop"
   )
 
 df_q1 %>%
-  arrange(desc(Distinctness)) %>%
+  arrange(desc(as.character(Distinctness))) %>%
   knitr::kable()
 ```
 
 **Observations**:
 
-- Write your observations here!
+- At first, I mostly noticed that the distinctness 1 group had a lower
+  mean velocity, so I thought poorer image quality might just lead to
+  lower measurements. But when I looked more closely, I realized that
+  distinctness 2 and 3 are almost identical in their mean velocities,
+  even though one is supposed to be fair and the other good.
 
-  - At first, I mostly noticed that the distinctness 1 group had a lower
-    mean velocity, so I thought poorer image quality might just lead to
-    lower measurements. But when I looked more closely, I realized that
-    distinctness 2 and 3 are almost identical in their mean velocities,
-    even though one is supposed to be “fair” and the other “good.” That
-    makes me think the relationship is probably not as simple as “better
-    distinctness means a higher or more accurate measurement.” It seems
-    more like the distinctness 1 measurements are the ones that really
-    stand out, while the other two groups behave pretty similarly.
+- This makes me think that the relationship is probably not as simple
+  as better distinctness leading to a higher or more accurate
+  measurement. It seems more like the distinctness 1 measurements are
+  the ones that stand out, while the other two groups behave pretty
+  similarly in terms of their mean velocities.
 
-  - I also noticed that there are only 15 measurements in the
-    distinctness 1 group, compared with 39 and 46 in the other groups.
-    So I would be a little careful about making a strong conclusion from
-    that group alone.
+- I also noticed that there are only 15 measurements in the
+  distinctness 1 group, compared with 39 and 46 in the other groups.
+  I would therefore be careful about making a strong conclusion from
+  that group alone.
 
-- Why might your table differ from Michelson's?
+**Why might your table differ from Michelson's?**
 
-  - My table is probably a little different because I kept the exact
-    calculated means with decimals, while Michelson seems to have
-    rounded his reported values. For example, my mean of 299861.7 km/s
-    would show up as about 299860 km/s in his table.
+- My table is probably a little different because I kept the calculated
+  means with decimals, while Michelson seems to have rounded his
+  reported values. For example, a mean of 299861.7 km/s would become
+  approximately 299860 km/s if rounded to the nearest 10 km/s.
+
+- Rounding is a possible explanation for the small differences, although
+  differences in the original calculation procedure or transcription of
+  the measurements could also contribute.
 
 The `Velocity` values in the dataset are the speed of light *in air*;
 Michelson introduced a couple of adjustments to estimate the speed of
@@ -161,7 +181,6 @@ in the dataset.
 ### **q2** Create a new variable `VelocityVacuum` with the $+92$ km/s adjustment to `Velocity`. Assign this new dataframe to `df_q2`.
 
 ```{r q2-task}
-## TODO: Adjust the data, assign to df_q2
 df_q2 <-
   df_michelson %>%
   mutate(
@@ -171,11 +190,16 @@ df_q2 <-
 df_q2
 ```
 
-- I noticed here that after adding the 92 km/s correction, every
-  measurement shifts upward by the same amount. This does not change the
-  pattern between the measurements, it just changes them from estimates
-  for light traveling in air to our approximate estimates for light
-  traveling in a vacuum.
+**Observations**:
+
+- I noticed that after adding the 92 km/s correction, every measurement
+  shifts upward by the same amount. This does not change the pattern
+  between the measurements. It just changes them from estimates for
+  light traveling in air to approximate estimates for light traveling
+  in a vacuum.
+
+- Adding a constant also does not change the range or standard
+  deviation of the measurements. It only changes their location.
 
 As part of his study, Michelson assessed the various potential sources
 of error, and provided his best-guess for the error in his
@@ -201,8 +225,6 @@ human judgment.[2]
 ### **q3** Compare Michelson's speed of light estimate against the modern speed of light value. Is Michelson's estimate of the error (his uncertainty) greater or less than the true error?
 
 ```{r q3-task}
-## TODO: Compare Michelson's estimate and error against the true value
-## Your code here!
 df_q3 <-
   tibble(
     Error = abs(LIGHTSPEED_VACUUM - LIGHTSPEED_MICHELSON),
@@ -217,30 +239,34 @@ df_q3
 
 **Observations**:
 
-- Is Michelson's estimate of the error (his uncertainty) greater or less
-  than the true error?
+- At first, 51 km/s sounded like a fairly large uncertainty to me,
+  especially compared with how precise the speed of light measurement
+  seems.
 
-  - At first, 51 km/s sounded like a fairly large uncertainty to me
-    especially compared with how precise the speed of light measurement
-    seems
+- But once I compared it to the actual difference from the modern
+  value, I found that the magnitude of the true error is about
+  151.5 km/s.
 
-  - But once I compared it to the actual difference from the modern
-    value, the true error is about 151.5 km/s
+- Michelson's stated uncertainty was actually much smaller than the
+  magnitude of the error that occurred.
 
-  - Michelson's uncertainty was actually much smaller than the error
-    that occurred
+**Make a quantitative comparison between Michelson's uncertainty and his error.**
 
-- Make a quantitative comparison between Michelson's uncertainty and his
-  error.
+- The magnitude of the actual error is approximately 2.97 times
+  Michelson's stated uncertainty.
 
-  - The actual error is about 2.97 times Michelson's stated uncertainty
+- His estimate was 299944 km/s, which is higher than the modern value
+  of 299792.458 km/s.
 
-  - His uncertainty suggested that the true value would probably be
-    between 299893 and 299995 km/s but the modern value is 299792.458
-    km/s which is outside that range
+- His uncertainty suggested that the true value would probably be
+  between 299893 and 299995 km/s, but the modern value is outside
+  that range.
 
-  - This makes me think that there were probably sources of uncertainty
-    in the experiment that his estimate did not fully account for
+- This makes me think that there may have been sources of error in the
+  experiment that his uncertainty estimate did not fully account for.
+
+- However, the modern value falling outside this range does not tell
+  us exactly which sources of error were responsible for the difference.
 
 The following plot shows all of Michelson's data as a [control
 chart](https://en.wikipedia.org/wiki/Control_chart); this sort of plot
@@ -256,28 +282,42 @@ data tend to look like.
 ### **q4** Inspect the following plot with the `Real` Michelson data and `Simulated` data from a probability model. Document the similarities and differences between the data under *observe* below.
 
 ```{r q4-cf-real-simulated}
-## Note: No need to edit this chunk!
-## Calibrate simulated data
 v_mean <-
   df_q2 %>%
   summarize(m = mean(VelocityVacuum)) %>%
   pull(m)
+
 v_sd <-
   df_q2 %>%
   summarize(s = sd(VelocityVacuum)) %>%
   pull(s)
 
-## Visualize
 set.seed(101)
-df_q2 %>%
-  mutate(Simulated = rnorm(n(), mean = v_mean, sd = v_sd)) %>%
+
+df_q4 <-
+  df_q2 %>%
+  mutate(
+    Simulated = rnorm(n(), mean = v_mean, sd = v_sd)
+  ) %>%
   rename(Real = VelocityVacuum) %>%
   pivot_longer(
     cols = c(Simulated, Real),
     names_to = "source",
     values_to = "velocity"
-  ) %>%
+  )
 
+df_q4_daily <-
+  df_q4 %>%
+  group_by(Date, source) %>%
+  summarize(
+    velocity_mean = mean(velocity),
+    daily_sd = sd(velocity),
+    daily_range = max(velocity) - min(velocity),
+    n = n(),
+    .groups = "drop"
+  )
+
+df_q4 %>%
   ggplot(aes(Date, velocity)) +
   geom_hline(
     yintercept = LIGHTSPEED_MICHELSON,
@@ -291,64 +331,204 @@ df_q2 %>%
     yintercept = LIGHTSPEED_MICHELSON + LIGHTSPEED_PM,
     linetype = "dashed"
   ) +
-
   geom_line(
-    data = . %>%
-      group_by(Date, source) %>%
-      summarize(velocity_mean = mean(velocity)),
-    mapping = aes(y = velocity_mean),
+    data = df_q4_daily,
+    mapping = aes(y = velocity_mean, group = 1),
     color = "grey50"
   ) +
-  geom_point(
-    mapping = aes(y = velocity),
-    size = 0.8
-  ) +
-
-  facet_grid(source~.) +
+  geom_point(size = 0.8) +
+  facet_grid(source ~ .) +
   theme_minimal() +
   labs(
     x = "Date of Measurement (1879)",
-    y = "Velocity (in Vacuum)"
+    y = "Velocity in Vacuum (km/s)"
   )
 ```
 
-**Observations**:
+**Supporting analysis:**
 
-- Similarities
+I initially found it difficult to distinguish the differences in
+variation between the two datasets just by looking at the plots.
+I decided to calculate the mean, standard deviation, and range for
+each dataset.
 
-  - The two plots looked fairly similar to me because both have about
-    the same center and a similar amount of vertical spread. That makes
-    sense after looking back at the code since the simulated data were
-    created using the mean and standard deviation of the real
-    measurements.
+```{r q4-overall-summary}
+df_q4_summary <-
+  df_q4 %>%
+  group_by(source) %>%
+  summarize(
+    n = n(),
+    mean_velocity = mean(velocity),
+    sd_velocity = sd(velocity),
+    minimum_velocity = min(velocity),
+    maximum_velocity = max(velocity),
+    velocity_range = max(velocity) - min(velocity),
+    .groups = "drop"
+  )
 
-  - Both also have individual measurements above and below Michelson's
-    estimate so neither dataset just forms one tight line around the
-    mean.
+df_q4_summary %>%
+  knitr::kable(digits = 2)
+```
 
-- Differences
+**Similarities:**
 
-- Once I started paying more attention to how the points are grouped by
-  date the real data looked less random to me. There are several days
-  where a bunch of measurements are high together and other days where a
-  bunch are lower together.
+- The two datasets have a similar center and are expected to have
+  similar overall variation because the simulated measurements were
+  generated using the mean and standard deviation of the real
+  measurements.
 
-- The simulated measurements seem more randomly scattered from day to
-  day. Their daily average moves around but I do not see the same kind
-  of repeated clustering that I see in the real measurements.
+- The mean of the real measurements is
+  `r round(df_q4_summary$mean_velocity[df_q4_summary$source == "Real"], 2)`
+  km/s, while the mean of the simulated measurements is
+  `r round(df_q4_summary$mean_velocity[df_q4_summary$source == "Simulated"], 2)`
+  km/s.
 
-- inititally I thought the difference between the real and simulated
-  plots was mainly about having a few unusual points. But I think the
-  more interesting difference is actually the day to day structure. This
-  makes me wonder if some part of the experimental conditions was
-  changing between days instead of every measurement just being a random
-  variation around one fixed value.
+- The standard deviation of the real measurements is
+  `r round(df_q4_summary$sd_velocity[df_q4_summary$source == "Real"], 2)`
+  km/s, compared with
+  `r round(df_q4_summary$sd_velocity[df_q4_summary$source == "Simulated"], 2)`
+  km/s for the simulated measurements.
 
-### **q5** You have access to a few other variables. Construct a **at least three** visualizations of `VelocityVacuum` against these other factors. Are there other patterns in the data that might help explain the difference between Michelson's estimate and `LIGHTSPEED_VACUUM`?
+- The range of the real measurements is
+  `r round(df_q4_summary$velocity_range[df_q4_summary$source == "Real"], 2)`
+  km/s, while the range of the simulated measurements is
+  `r round(df_q4_summary$velocity_range[df_q4_summary$source == "Simulated"], 2)`
+  km/s.
 
-Visualization of temperature
+- Although the simulated data were generated using the mean and
+  standard deviation of the real data, the resulting sample does
+  not necessarily have exactly the same mean, standard deviation,
+  or range because it consists of randomly generated measurements.
 
-```{r}
+- Both visualizations show that individual measurements vary rather
+  than falling on one fixed value.
+
+**Differences:**
+
+I wanted to make my comparison of the measurements across dates more
+specific. Rather than just describing the measurements as clustered,
+I calculated two different measures of variation.
+
+The first is the standard deviation of the daily means, which describes
+how much the average measured velocity changes across dates. The second
+is the average standard deviation of individual measurements within
+days that have more than one measurement.
+
+```{r q4-daily-summary}
+df_q4_daily_summary <-
+  df_q4_daily %>%
+  group_by(source) %>%
+  summarize(
+    sd_daily_means = sd(velocity_mean),
+    range_daily_means =
+      max(velocity_mean) - min(velocity_mean),
+    mean_within_day_sd =
+      mean(daily_sd, na.rm = TRUE),
+    mean_within_day_range =
+      mean(daily_range[n > 1]),
+    .groups = "drop"
+  )
+
+df_q4_daily_summary %>%
+  knitr::kable(digits = 2)
+```
+
+**Observations:**
+
+- The standard deviation of the daily means is
+  `r round(df_q4_daily_summary$sd_daily_means[df_q4_daily_summary$source == "Real"], 2)`
+  km/s for the real measurements and
+  `r round(df_q4_daily_summary$sd_daily_means[df_q4_daily_summary$source == "Simulated"], 2)`
+  km/s for the simulated measurements.
+
+- Based on this comparison, the daily means of the
+  `r tolower(df_q4_daily_summary$source[which.max(df_q4_daily_summary$sd_daily_means)])`
+  measurements vary more across dates in this particular comparison.
+
+- The average standard deviation within individual days is
+  `r round(df_q4_daily_summary$mean_within_day_sd[df_q4_daily_summary$source == "Real"], 2)`
+  km/s for the real measurements and
+  `r round(df_q4_daily_summary$mean_within_day_sd[df_q4_daily_summary$source == "Simulated"], 2)`
+  km/s for the simulated measurements.
+
+- This means that the
+  `r tolower(df_q4_daily_summary$source[which.min(df_q4_daily_summary$mean_within_day_sd)])`
+  measurements are, on average, more tightly grouped within individual
+  days according to this measure.
+
+- I initially treated clustering as a general visual characteristic.
+  However, I now realize that measurements can have a similar overall
+  standard deviation while showing different amounts of variation
+  within individual days and across dates.
+
+- The simulated measurements are generated independently from a normal
+  distribution with a fixed mean and standard deviation. The simulation
+  does not explicitly account for changes in temperature, image quality,
+  or other experimental conditions across dates.
+
+- Any differences between the real and simulated measurements could
+  suggest that this simple probability model does not capture every
+  characteristic of the experimental measurements.
+
+- However, this is only one set of simulated measurements. A different
+  random seed could produce a different amount of variation within
+  and across dates. I cannot establish from this comparison alone
+  that the real measurements contain systematic day-to-day effects.
+
+- To investigate this further, I would want to generate multiple
+  simulated datasets and compare the variation in their daily means
+  with the variation observed in the real measurements.
+
+I extended the comparison to 1,000 independent normal simulations, preserving the actual dates and number of observations per date. This lets me see whether the apparent day-to-day variation in the real data is unusual under the simple probability model.
+
+```{r q4-repeated-simulations}
+set.seed(202)
+
+real_daily_sd <- df_q4_daily_summary %>%
+  filter(source == "Real") %>%
+  pull(sd_daily_means)
+
+df_repeated_sim <- tibble(
+  simulation = seq_len(1000),
+  sd_daily_means = replicate(1000, {
+    df_q2 %>%
+      mutate(simulated = rnorm(n(), mean = v_mean, sd = v_sd)) %>%
+      group_by(Date) %>%
+      summarize(daily_mean = mean(simulated), .groups = "drop") %>%
+      summarize(daily_sd = sd(daily_mean)) %>%
+      pull(daily_sd)
+  })
+)
+
+df_sim_comparison <- df_repeated_sim %>%
+  summarize(real_sd = real_daily_sd,
+            simulated_median = median(sd_daily_means),
+            lower = quantile(sd_daily_means, 0.025),
+            upper = quantile(sd_daily_means, 0.975),
+            fraction_at_least_real = mean(sd_daily_means >= real_daily_sd))
+
+knitr::kable(df_sim_comparison, digits = 3)
+
+df_repeated_sim %>%
+  ggplot(mapping = aes(x = sd_daily_means)) +
+  geom_histogram(bins = 30, fill = "steelblue", color = "white") +
+  geom_vline(xintercept = real_daily_sd, color = "darkorange", linewidth = 1) +
+  labs(x = "SD of daily means (km/s)", y = "Number of simulations",
+       caption = "Orange line: observed SD of the real daily means") +
+  theme_minimal()
+```
+
+**Observations from the repeated simulations:**
+
+- The real SD of daily means is `r round(real_daily_sd, 2)` km/s. The middle 95% of the simulated SDs ranges from `r round(df_sim_comparison$lower, 2)` to `r round(df_sim_comparison$upper, 2)` km/s.
+- `r scales::percent(df_sim_comparison$fraction_at_least_real, accuracy = 0.1)` of the simulations produced a daily-mean SD at least as large as the observed one. `r if (real_daily_sd > df_sim_comparison$upper) "The observed variation is above the central simulated range, suggesting that the independent normal model may miss day-to-day structure." else if (real_daily_sd < df_sim_comparison$lower) "The observed variation is below the central simulated range." else "The observed variation falls inside the central simulated range, so this statistic alone does not provide strong evidence of unusual day-to-day variation."`
+- This comparison is descriptive and conditional on the fitted mean and standard deviation. It is not proof of a specific source of measurement error, and it does not establish that temperature or any other condition caused the differences.
+
+### **q5** You have access to a few other variables. Construct at least three visualizations of `VelocityVacuum` against these other factors. Are there other patterns in the data that might help explain the difference between Michelson's estimate and `LIGHTSPEED_VACUUM`?
+
+#### Visualization of temperature
+
+```{r q5-temperature}
 df_q2 %>%
   ggplot(aes(Temp, VelocityVacuum)) +
   geom_hline(
@@ -356,6 +536,12 @@ df_q2 %>%
     linetype = "dashed"
   ) +
   geom_point() +
+  geom_smooth(
+    method = "lm",
+    formula = y ~ x,
+    se = TRUE,
+    color = "steelblue"
+  ) +
   theme_minimal() +
   labs(
     x = "Temperature (F)",
@@ -364,31 +550,70 @@ df_q2 %>%
   )
 ```
 
+I also calculated the correlation between temperature and velocity
+to get a better sense of the strength of the relationship.
+
+```{r q5-temperature-summary}
+df_temp_summary <-
+  df_q2 %>%
+  summarize(
+    n = sum(complete.cases(Temp, VelocityVacuum)),
+    correlation = cor(
+      Temp,
+      VelocityVacuum,
+      use = "complete.obs"
+    ),
+    r_squared = correlation^2
+  )
+
+df_temp_summary %>%
+  knitr::kable(digits = 3)
+```
+
 **Observations**:
 
-- first, I did not see a very obvious relationship because the points
-  are pretty spread out at almost every temperature. But looking more
-  carefully the lower temperature measurements seem to include more of
-  the lower velocity values while the measurements at higher
-  temperatures are generally a little higher.
+- At first, I did not see a very obvious relationship because the
+  measurements are spread out across almost every temperature.
 
-<!-- -->
+- There appears to be some relationship between temperature and
+  measured velocity, but the individual measurements vary considerably
+  around the fitted trend line.
 
-- I would not say temperature explains the whole difference because
-  there is still a lot of overlap. But it does look like temperature
-  could be related to the measured velocity.
+- The correlation between temperature and measured velocity is
+  `r round(df_temp_summary$correlation, 3)`. This gives me a numerical
+  way to describe the direction and strength of the relationship
+  rather than relying entirely on the appearance of the scatter plot.
 
-<!-- -->
+- The squared correlation is approximately
+  `r round(100 * df_temp_summary$r_squared, 1)` percent. In a simple
+  linear regression with temperature as the only predictor, this is
+  the percentage of variation in measured velocity explained by the
+  fitted model.
+
+- There is still a considerable amount of variation in the measurements
+  that is not explained by temperature.
+
+- I would be careful about concluding that the same relationship would
+  appear in another set of measurements. The observed trend could
+  change if the experiment were repeated under similar conditions.
 
 - I also think this is interesting because the 92 km/s correction was
-  applied equally to every measurement even though the measurements were
-  taken at different temperatures. That makes me wonder whether using
-  one correction for all of the measurements could leave some
-  temperature-related error behind.
+  applied equally to every measurement even though the measurements
+  were taken at different temperatures.
 
-Visualization of distinctness
+- This makes me wonder whether using one correction for all of the
+  measurements could leave some temperature-related error behind.
+  However, the plot alone does not establish whether this is what
+  actually happened.
 
-```{r}
+- To investigate this possibility, I would want information about how
+  the speed of light correction depends on temperature, along with
+  other relevant atmospheric conditions such as pressure and humidity
+  during each measurement.
+
+#### Visualization of distinctness
+
+```{r q5-distinctness}
 df_q2 %>%
   ggplot(aes(Distinctness, VelocityVacuum)) +
   geom_hline(
@@ -404,28 +629,81 @@ df_q2 %>%
   )
 ```
 
-**Observations**
+I wanted to compare not only the mean measured velocity for each
+distinctness category, but also how far each group mean was from
+the modern speed of light.
 
-- I expected there to be a steady pattern where better distinctness gave
-  higher measurements. But the plot does not really show that.
-  Distinctness 2 and 3 look pretty similar, while distinctness 1 is the
-  group that seems lower.
+```{r q5-distinctness-summary}
+df_distinctness_summary <-
+  df_q2 %>%
+  group_by(Distinctness) %>%
+  summarize(
+    n = n(),
+    mean_velocity = mean(VelocityVacuum),
+    median_velocity = median(VelocityVacuum),
+    sd_velocity = sd(VelocityVacuum),
+    mean_signed_difference =
+      mean_velocity - LIGHTSPEED_VACUUM,
+    .groups = "drop"
+  )
 
-<!-- -->
+df_distinctness_summary %>%
+  arrange(as.character(Distinctness)) %>%
+  knitr::kable(digits = 2)
+```
 
-- This matches what I saw in Q1. It makes me think the important
-  difference might not be between every level of distinctness but more
-  specifically between the poor measurements and the fair/good
-  measurements.
+**Observations:**
 
-<!-- -->
+- I expected there to be a steady pattern where better distinctness
+  would give higher or more accurate measurements. However, the
+  visualization does not show such a simple relationship.
 
-- There is still quite a bit of overlap between the groups though so I
-  do not think distinctness alone explains Michelson's error.
+- Distinctness 2 and 3 have relatively similar mean velocities, while
+  distinctness 1 has a lower mean velocity.
 
-Visualization of date
+- This matches what I observed in q1 because adding the same 92 km/s
+  correction to every measurement does not change the differences
+  between the group means.
 
-```{r}
+- There is also considerable overlap between the distributions of
+  the three groups. The distinctness categories do not form three
+  completely separate ranges of measured velocities.
+
+- Something interesting is that the mean measured velocity for
+  distinctness 1 is lower even though this category represents
+  poorer image quality. A higher measured velocity does not
+  necessarily mean a more accurate measurement.
+
+- Comparing the group means against the modern speed of light helps
+  show whether any of these groups are closer to the true value.
+
+- However, distinctness alone does not appear sufficient to explain
+  the discrepancy between Michelson's estimate and the modern value.
+
+- The groups also have different numbers of observations, particularly
+  the distinctness 1 group, which contains only 15 measurements.
+  I would therefore be cautious about treating differences between
+  the groups as evidence of a consistent effect of image quality.
+
+- To better understand the relationship, I would want repeated
+  measurements at different levels of image distinctness while
+  keeping other experimental conditions as similar as possible.
+
+#### Visualization of date
+
+```{r q5-date}
+df_date_summary <-
+  df_q2 %>%
+  group_by(Date) %>%
+  summarize(
+    n = n(),
+    mean_velocity = mean(VelocityVacuum),
+    sd_velocity = sd(VelocityVacuum),
+    mean_signed_difference =
+      mean_velocity - LIGHTSPEED_VACUUM,
+    .groups = "drop"
+  )
+
 df_q2 %>%
   ggplot(aes(Date, VelocityVacuum)) +
   geom_hline(
@@ -433,16 +711,11 @@ df_q2 %>%
     linetype = "dashed"
   ) +
   geom_line(
-    data = . %>%
-      group_by(Date) %>%
-      summarize(
-        VelocityVacuum = mean(VelocityVacuum)
-      ),
+    data = df_date_summary,
+    mapping = aes(y = mean_velocity, group = 1),
     color = "grey50"
   ) +
-  geom_point(
-    size = 0.8
-  ) +
+  geom_point(size = 0.8) +
   theme_minimal() +
   labs(
     x = "Date of Measurement (1879)",
@@ -451,30 +724,180 @@ df_q2 %>%
   )
 ```
 
-- **Observations**
+```{r q5-date-summary}
+df_date_summary %>%
+  knitr::kable(digits = 2)
+```
 
-- I was mostly looking for a simple trend where the measurements either
-  increased or decreased over time. There might be a slight decrease
-  overall, but I think the more noticeable thing is how much the daily
-  averages move around.
+```{r q5-date-variation}
+df_date_variation <-
+  df_date_summary %>%
+  summarize(
+    number_of_days = n(),
+    minimum_daily_mean = min(mean_velocity),
+    maximum_daily_mean = max(mean_velocity),
+    range_daily_means =
+      max(mean_velocity) - min(mean_velocity),
+    sd_daily_means = sd(mean_velocity),
+    days_above_true_value =
+      sum(mean_velocity > LIGHTSPEED_VACUUM)
+  )
 
-- Some days have several measurements that are all relatively high,
-  while other days have measurements that are mostly lower. That seems
-  similar to what I noticed in Q4.
+df_date_variation %>%
+  knitr::kable(digits = 2)
+```
 
-- This makes me think something about the experimental conditions may
-  have been changing from day to day. I cannot tell from this plot
-  exactly what that factor was, but the measurements do not look like
-  completely independent random measurements around one constant value.
+**Observations:**
+
+- I was initially looking for a simple trend where the measured
+  velocity either increased or decreased over time.
+
+- However, the more noticeable feature is the variation in the
+  average measured velocity across dates.
+
+- The lowest daily mean is
+  `r round(df_date_variation$minimum_daily_mean, 2)`
+  km/s, while the highest daily mean is
+  `r round(df_date_variation$maximum_daily_mean, 2)`
+  km/s.
+
+- This gives a range of
+  `r round(df_date_variation$range_daily_means, 2)`
+  km/s across the daily means.
+
+- Comparing the daily means with the modern speed of light also
+  allows me to investigate whether the measurements tend to be
+  consistently above the true value.
+
+- Out of
+  `r df_date_variation$number_of_days`
+  measurement dates,
+  `r df_date_variation$days_above_true_value`
+  have a mean measured velocity greater than the modern value.
+
+- The variation between dates makes me wonder whether some aspect
+  of the experimental conditions was changing over time.
+
+- However, variation across dates can also occur due to random
+  measurement variability. The presence of variation does not
+  establish that there was a systematic change in the experiment.
+
+- I cannot determine from this visualization alone whether
+  temperature, image distinctness, instrument calibration, or
+  another factor was responsible for these differences.
+
+- To investigate this further, I would want information about
+  changes to the experimental setup, instrument calibration, and
+  environmental conditions on each measurement date.
+
+#### Overall comparison with the modern speed of light
+
+I also wanted to look at the measurements as a whole to better
+understand the difference between the experimental measurements
+and the modern speed of light.
+
+```{r q5-overall-error}
+df_overall_summary <-
+  df_q2 %>%
+  summarize(
+    n = n(),
+    mean_velocity = mean(VelocityVacuum),
+    sd_velocity = sd(VelocityVacuum),
+    mean_signed_difference =
+      mean_velocity - LIGHTSPEED_VACUUM,
+    proportion_above_true =
+      mean(VelocityVacuum > LIGHTSPEED_VACUUM)
+  )
+
+df_overall_summary %>%
+  knitr::kable(digits = 3)
+```
+
+**Observations:**
+
+- The mean of the adjusted measurements is
+  `r round(df_overall_summary$mean_velocity, 2)`
+  km/s.
+
+- The signed difference between this mean and the modern speed
+  of light is
+  `r round(df_overall_summary$mean_signed_difference, 2)`
+  km/s.
+
+- Approximately
+  `r round(100 * df_overall_summary$proportion_above_true, 1)`
+  percent of the adjusted measurements are greater than the modern
+  speed of light.
+
+- This comparison is useful because it helps distinguish variation
+  around the experimental mean from the difference between that
+  mean and the true value.
+
+- The mean calculated from these uniformly adjusted observations is
+  not necessarily identical to Michelson's published estimate
+  because the original calculation may have involved additional
+  processing or adjustments.
+
+#### Do these patterns help explain the difference between Michelson's estimate and LIGHTSPEED_VACUUM?
+
+**No, not conclusively.** Although the three visualizations suggest
+some possible factors associated with the measured velocities, I do
+not think they provide enough evidence to determine why Michelson's
+estimate differs from the modern speed of light.
+
+The temperature visualization suggests a possible relationship between
+temperature and measured velocity. However, there is considerable
+variation around the fitted line, and the observed relationship may
+not be reproduced if the experiment were repeated. I cannot conclude
+that temperature explains the difference of approximately 151.5 km/s.
+
+The distinctness visualization shows that the mean measured velocity
+is different for the poorer image quality category, while the fair
+and good categories have relatively similar means. However, there
+is considerable overlap between the groups, and better image quality
+does not necessarily result in measurements closer to the true value.
+
+The date visualization shows that the daily mean velocities vary
+across measurement dates. This could be related to changes in
+experimental conditions, but the visualization does not identify
+which conditions changed or whether those changes caused the
+measurement error.
+
+Together, these observations suggest that temperature, image
+distinctness, and experimental conditions across dates are worth
+investigating as possible contributors to the error. However,
+explaining variation among the individual measurements is not the
+same as explaining why the overall estimate differs from the true
+value.
+
+For example, even the simulated data in q4 were generated around the
+mean of the real measurements rather than the modern speed of light.
+Similarities between the real and simulated data therefore do not
+establish that the experimental measurements are accurate.
+
+To determine whether any of these factors actually explain
+Michelson's error, I would want detailed records of the instrument
+calibration, atmospheric pressure, humidity, and the corrections
+applied during the original experiment. I would also want repeated
+measurements under controlled experimental conditions to investigate
+the contribution of each factor separately.
+
+Overall, this challenge helped me understand that a set of
+measurements can have relatively consistent values without
+necessarily being close to the true value. It also helped me
+understand why identifying a potential relationship in a dataset
+is different from establishing the cause of an experimental error.
 
 ## Bibliography
 
 - [1] Michelson, [Experimental Determination of the Velocity of
   Light](https://play.google.com/books/reader?id=343nAAAAMAAJ&hl=en&pg=GBS.PA115)
-  (1880) 
+  (1880)
+
 - [2] Henrion and Fischhoff, [Assessing Uncertainty in Physical
   Constants](https://www.cmu.edu/epp/people/faculty/research/Fischoff-Henrion-Assessing%20uncertainty%20in%20physical%20constants.pdf)
-  (1986) 
+  (1986)
+
 - [3] BYU video about a [Fizeau-Foucault
   apparatus](https://www.youtube.com/watch?v=Ik5ORaaeaME), similar to
   what Michelson used.

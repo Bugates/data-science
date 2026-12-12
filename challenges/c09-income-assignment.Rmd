@@ -1,6 +1,6 @@
----
+﻿---
 title: "US Income"
-author: "Navya"
+author: "Navya Tiwari"
 output:
   github_document:
     toc: true
@@ -8,106 +8,243 @@ prerequisites:
   - e-stat09-bootstrap
 ---
 
-*Purpose*: We've been learning how to quantify uncertainty in estimates through the exercises; now its time to put those skills to use studying real data. In this challenge we'll use concepts like confidence intervals to help us make sense of census data.
+# Resubmission Updates
 
-*Reading*: - [Using ACS Estimates and Margin of Error](https://www.census.gov/data/academy/webinars/2020/calculating-margins-of-error-acs.html) (Optional, see the PDF on the page) - [Patterns and Causes of Uncertainty in the American Community Survey](https://www.sciencedirect.com/science/article/pii/S0143622813002518?casa_token=VddzQ1-spHMAAAAA:FTq92LXgiPVloJUVjnHs8Ma1HwvPigisAYtzfqaGbbRRwoknNq56Y2IzszmGgIGH4JAPzQN0) (Optional, particularly the *Uncertainty in surveys* section under the Introduction.)
+**Grader Comment:** Only an RMarkdown file was submitted, and the questions were not attempted.
 
-<!-- include-rubric -->
+**Update made:** I completed all eight questions, including downloading the required Census datasets, tidying the data, calculating standard errors and confidence intervals, joining the datasets, creating visualizations, and documenting my observations.
+
+I also included supporting tables to make sure that my observations are supported by the analysis.
+
+I updated the data import procedure to read the original Census values as characters before converting the required columns into numeric values. This prevents automatic type inference from incorrectly handling special Census values. Unavailable numerical estimates are retained as missing values rather than being replaced with zero.
+
+I will submit the knitted Markdown report and its supporting files rather than only submitting the RMarkdown source.
+
+**Further updates:** I restored the full assignment question wording, included the exact Census table and filename instructions, and added a same-county comparison of family income and interval width.
+
+# Purpose
+
+In this challenge, we use Census data to investigate income across counties and county equivalents in the United States. We use standard errors, confidence intervals, and coefficients of variation to understand how much uncertainty exists in the reported estimates.
+
+## Reading
+
+- [Using ACS Estimates and Margin of Error](https://www.census.gov/data/academy/webinars/2020/calculating-margins-of-error-acs.html)
+- [Patterns and Causes of Uncertainty in the American Community Survey](https://doi.org/10.1016/j.apgeog.2013.11.002)
 
 # Grading Rubric
 
-<!-- -------------------------------------------------- -->
-
-Unlike exercises, **challenges will be graded**. The following rubrics define how you will be graded, both on an individual and team basis.
-
 ## Individual
 
-<!-- ------------------------- -->
-
 | Category | Needs Improvement | Satisfactory |
-|----|----|----|
-| Effort | Some task **q**'s left unattempted | All task **q**'s attempted |
-| Observed | Did not document observations, or observations incorrect | Documented correct observations based on analysis |
-| Supported | Some observations not clearly supported by analysis | All observations clearly supported by analysis (table, graph, etc.) |
-| Assessed | Observations include claims not supported by the data, or reflect a level of certainty not warranted by the data | Observations are appropriately qualified by the quality & relevance of the data and (in)conclusiveness of the support |
-| Specified | Uses the phrase "more data are necessary" without clarification | Any statement that "more data are necessary" specifies which *specific* data are needed to answer what *specific* question |
-| Code Styled | Violations of the [style guide](https://style.tidyverse.org/) hinder readability | Code sufficiently close to the [style guide](https://style.tidyverse.org/) |
+|---|---|---|
+| Effort | Some questions are incomplete | All questions are attempted |
+| Observed | Observations are missing or incorrect | Observations accurately describe the analysis |
+| Supported | Observations lack supporting evidence | Observations are supported by tables, graphs, or calculations |
+| Assessed | Conclusions overstate the available evidence | Conclusions appropriately acknowledge uncertainty |
+| Specified | Requests for additional data are vague | Specific additional data and their purpose are identified |
+| Code Styled | Code formatting makes the analysis difficult to follow | Code is readable and follows the tidyverse style guide |
 
 ## Submission
 
-<!-- ------------------------- -->
-
-Make sure to commit both the challenge report (`report.md` file) and supporting files (`report_files/` folder) when you are done! Then submit a link to Canvas. **Your Challenge submission is not complete without all files uploaded to GitHub.**
+Submit the knitted Markdown report and all supporting figure files to GitHub. Submit the link to the knitted report on Canvas.
 
 # Setup
 
-<!-- ----------------------------------------------------------------------- -->
-
-```{r setup}
+```{r setup, message=FALSE}
 library(tidyverse)
+
+options(scipen = 999)
+
+knitr::opts_chunk$set(
+  echo = TRUE,
+  fig.width = 9,
+  fig.height = 6
+)
+
+# convert valid census estimates into numbers
+# unavailable or censored estimates remain missing
+
+acs_number <- function(x) {
+  value <- suppressWarnings(
+    as.numeric(
+      str_remove_all(as.character(x), ",")
+    )
+  )
+
+  if_else(
+    is.finite(value) & value >= 0,
+    value,
+    NA_real_
+  )
+}
 ```
+
+To reproduce this report, download both tables from data.census.gov, select the 2018 ACS five-year estimates and the geography "All counties in United States," and extract the ZIPs into `challenges/data/`. Keep the original CSV names:
+
+- [B01003: Total Population](https://data.census.gov/table/ACSDT5Y2018.B01003?g=010XX00US%240500000), file `ACSDT5Y2018.B01003-Data.csv`.
+- [S1903: Median Income in the Past 12 Months](https://data.census.gov/table/ACSST5Y2018.S1903?g=010XX00US%240500000), file `ACSST5Y2018.S1903-Data.csv`.
+
+Use the data CSV, not the column metadata file. The two imports below preserve the Census column labels.
 
 ### **q1** Load the population data from c06; simply replace `filename_pop` below.
 
-```{r q1-task}
-## TODO: Give the filename for your copy of Table B01003
-filename_pop <- NA_character_
+Load Table B01003 from the 2018 ACS five-year estimates.
 
-## NOTE: No need to edit
+```{r q1-task}
+filename_pop <- "./data/ACSDT5Y2018.B01003-Data.csv"
+
 df_pop <-
   read_csv(
     filename_pop,
     skip = 1,
-  ) %>% 
+    col_types = cols(.default = col_character()),
+    show_col_types = FALSE
+  ) %>%
   rename(
     population_estimate = `Estimate!!Total`
+  ) %>%
+  mutate(
+    population_estimate = acs_number(population_estimate)
   )
 
 df_pop
 ```
 
-You might wonder why the `Margin of Error` in the population estimates is listed as `*****`. From the [documentation (PDF link)](https://www.google.com/url?sa=t&rct=j&q=&esrc=s&source=web&cd=&cad=rja&uact=8&ved=2ahUKEwj81Omy16TrAhXsguAKHTzKDQEQFjABegQIBxAB&url=https%3A%2F%2Fwww2.census.gov%2Fprograms-surveys%2Facs%2Ftech_docs%2Faccuracy%2FMultiyearACSAccuracyofData2018.pdf%3F&usg=AOvVaw2TOrVuBDlkDI2gde6ugce_) for the ACS:
+```{r q1-summary}
+df_pop_summary <-
+  df_pop %>%
+  summarize(
+    number_of_counties = n_distinct(Geography),
+    missing_population = sum(is.na(population_estimate)),
+    minimum_population = min(population_estimate, na.rm = TRUE),
+    maximum_population = max(population_estimate, na.rm = TRUE)
+  )
 
-> If the margin of error is displayed as ‘\*\*\*\*\*’ (five asterisks), the estimate has been controlled to be equal to a fixed value and so it has no sampling error. A standard error of zero should be used for these controlled estimates when completing calculations, such as those in the following section.
+df_pop_summary %>%
+  knitr::kable()
+```
 
-This means that for cases listed as `*****` the US Census Bureau recommends treating the margin of error (and thus standard error) as zero.
+I also checked the geographic coverage of the dataset. This is important because the Census includes county equivalents, which are geographic areas treated similarly to counties for statistical purposes.
+
+```{r q1-geographic-coverage}
+df_geographic_coverage <-
+  df_pop %>%
+  mutate(
+    region = case_when(
+      str_detect(Geography, "^0500000US72") ~ "Puerto Rico",
+      str_detect(Geography, "^0500000US") ~ "Other US county areas",
+      TRUE ~ "Other geographic areas"
+    )
+  ) %>%
+  group_by(region) %>%
+  summarize(
+    geographic_records = n_distinct(Geography),
+    .groups = "drop"
+  )
+
+df_geographic_coverage %>%
+  knitr::kable()
+
+n_puerto_rico <-
+  sum(
+    str_detect(
+      df_pop$Geography,
+      "^0500000US72"
+    ),
+    na.rm = TRUE
+  )
+```
+
+**Observations:**
+
+- I downloaded the total population dataset from the Census Bureau using the 2018 ACS five-year estimates and the all-counties geographic selection.
+
+- The dataset contains `r format(df_pop_summary$number_of_counties, big.mark = ",")` distinct geographic identifiers representing counties and county equivalents.
+
+- The dataset contains `r n_puerto_rico` records from Puerto Rico. I retained all geographic records provided by the downloaded dataset for the analysis.
+
+- The smallest recorded population is `r format(df_pop_summary$minimum_population, big.mark = ",", scientific = FALSE)`, while the largest is `r format(df_pop_summary$maximum_population, big.mark = ",", scientific = FALSE)`.
+
+- This shows that there is considerable variation in population across counties and county equivalents.
+
+- There are `r df_pop_summary$missing_population` missing population estimates.
+
+- Some population margins of error are represented by five asterisks. These indicate estimates controlled to independent population estimates, for which the sampling standard error can be treated as zero according to Census documentation.
+
+- This does not mean that every possible source of error in the population data has been eliminated.
 
 ### **q2** Obtain median income data from the Census Bureau:
 
-- `Filter > Topics > Income and Poverty > Income and Poverty`
-- `Filter > Geography > County > All counties in United States`
-- Look for `Median Income in the Past 12 Months` (Table S1903)
-- Download the 2018 5-year ACS estimates; save to your `data` folder and add the filename below.
+Download Table S1903 using the same year, survey type, and geographic selection as the population dataset.
 
 ```{r q2-task}
-## TODO: Give the filename for your copy of Table S1903
-filename_income <- NA_character_
+filename_income <- "./data/ACSST5Y2018.S1903-Data.csv"
 
-## NOTE: No need to edit
 df_income <-
-  read_csv(filename_income, skip = 1)
+  read_csv(
+    filename_income,
+    skip = 1,
+    col_types = cols(.default = col_character()),
+    show_col_types = FALSE
+  )
+
 df_income
 ```
 
-Use the following test to check that you downloaded the correct file:
+Some Census columns contain special symbols in addition to numerical values. Reading the original columns as characters allows me to preserve these values before converting the columns needed for the analysis.
+
+```{r q2-import-check}
+df_import_problems <- problems(df_income)
+
+tibble(
+  parsing_problems = nrow(df_import_problems)
+) %>%
+  knitr::kable()
+
+assertthat::assert_that(
+  nrow(df_import_problems) == 0
+)
+```
+
+Use the following test to confirm that the correct dataset was downloaded.
 
 ```{r q2-tests}
-## NOTE: No need to edit, use to check you got the right file.
 assertthat::assert_that(
   df_income %>%
     filter(Geography == "0500000US01001") %>%
-    pull(`Estimate!!Percent Distribution!!FAMILY INCOME BY FAMILY SIZE!!2-person families`)
-  == 45.6
+    pull(
+      `Estimate!!Percent Distribution!!FAMILY INCOME BY FAMILY SIZE!!2-person families`
+    ) %>%
+    as.numeric() == 45.6
 )
 
 print("Well done!")
 ```
 
-This dataset is in desperate need of some *tidying*. To simplify the task, we'll start by considering the `\\d-person families` columns first.
+```{r q2-summary}
+tibble(
+  number_of_rows = nrow(df_income),
+  number_of_columns = ncol(df_income),
+  number_of_counties = n_distinct(df_income$Geography)
+) %>%
+  knitr::kable()
+```
+
+**Observations:**
+
+- The income dataset contains `r nrow(df_income)` rows and `r ncol(df_income)` columns, which makes it difficult to work with in its original format.
+
+- The dataset provides income estimates for different population groups along with the margins of error associated with those estimates.
+
+- The validation test confirms that two-person families represent 45.6% of families in Autauga County, Alabama.
+
+- I checked the imported dataset for parsing problems before beginning the analysis.
+
+- I will focus on median family income by family size rather than trying to analyze every category in the original dataset.
 
 ### **q3** Tidy the `df_income` dataset by completing the code below. Pivot and rename the columns to arrive at the column names `id, geographic_area_name, category, income_estimate, income_moe`.
 
-*Hint*: You can do this in a single pivot using the `".value"` argument and a `names_pattern` using capture groups `"()"`. Remember that you can use an OR operator `|` in a regex to allow for multiple possibilities in a capture group, for example `"(Estimate|Margin of Error)"`.
+Reorganize the dataset so that each row represents one county or county equivalent and one family size. Keep the geographic identifier, geographic name, family size category, income estimate, and income margin of error.
 
 ```{r q3-task}
 df_q3 <-
@@ -115,27 +252,62 @@ df_q3 <-
   select(
     Geography,
     contains("Geographic"),
-    # This will select only the numeric d-person family columns;
-    # it will ignore the annotation columns
-    contains("median") & matches("\\d-person families") & !contains("Annotation of")
+    contains("median") &
+      matches("\\d-person families") &
+      !contains("Annotation of")
   ) %>%
-  mutate(across(contains("median"), as.numeric)) %>%
-## TODO: Pivot the data, rename the columns
-  glimpse()
+  rename(
+    geographic_area_name = `Geographic Area Name`
+  ) %>%
+  mutate(
+    across(
+      contains("median"),
+      acs_number
+    )
+  ) %>%
+  pivot_longer(
+    cols = contains("median"),
+    names_to = c(".value", "category"),
+    names_pattern =
+      "^(Estimate|Margin of Error)!!.*!!(\\d-person families)$"
+  ) %>%
+  rename(
+    income_estimate = Estimate,
+    income_moe = `Margin of Error`
+  ) %>%
+  select(
+    Geography,
+    geographic_area_name,
+    category,
+    income_estimate,
+    income_moe
+  )
+
+df_q3
 ```
 
-Use the following tests to check your work:
+Use the following tests to check the tidied data.
 
 ```{r q3-tests}
-## NOTE: No need to edit
-assertthat::assert_that(setequal(
-  names(df_q3),
-  c("Geography", "geographic_area_name", "category", "income_estimate", "income_moe")
-))
+assertthat::assert_that(
+  setequal(
+    names(df_q3),
+    c(
+      "Geography",
+      "geographic_area_name",
+      "category",
+      "income_estimate",
+      "income_moe"
+    )
+  )
+)
 
 assertthat::assert_that(
   df_q3 %>%
-    filter(Geography == "0500000US01001", category == "2-person families") %>%
+    filter(
+      Geography == "0500000US01001",
+      category == "2-person families"
+    ) %>%
     pull(income_moe)
   == 6663
 )
@@ -143,158 +315,1148 @@ assertthat::assert_that(
 print("Nice!")
 ```
 
-The data gives finite values for the Margin of Error, which is closely related to the Standard Error. The Census Bureau documentation gives the following relationship between Margin of Error and Standard Error:
+I summarized the availability of estimates for each family-size category to understand how much missing data we have.
 
-$$\text{MOE} = 1.645 \times \text{SE}.$$
+```{r q3-summary}
+df_q3_summary <-
+  df_q3 %>%
+  group_by(category) %>%
+  summarize(
+    county_records = n(),
+    valid_income_estimates = sum(!is.na(income_estimate)),
+    missing_income_estimates = sum(is.na(income_estimate)),
+    missing_margins_of_error = sum(is.na(income_moe)),
+    missing_percentage =
+      100 * missing_income_estimates / county_records,
+    .groups = "drop"
+  )
+
+df_q3_summary %>%
+  knitr::kable(digits = 2)
+```
+
+```{r q3-structure-check}
+assertthat::assert_that(
+  nrow(df_q3) ==
+    n_distinct(df_q3$Geography) *
+    n_distinct(df_q3$category)
+)
+
+assertthat::assert_that(
+  nrow(df_q3) ==
+    nrow(
+      df_q3 %>%
+        distinct(Geography, category)
+    )
+)
+```
+
+**Observations:**
+
+- After tidying the data, each row represents a specific family size within a particular geographic area.
+
+- The tidied dataset contains `r format(nrow(df_q3), big.mark = ",")` records.
+
+- The selected categories cover families containing two through six people. The column selection does not include the seven-or-more-person category.
+
+- The new structure makes it easier to compare income across counties and family sizes because all the income estimates are stored in a single column.
+
+- The margin of error for two-person families in Autauga County is $6,663, which agrees with the validation test.
+
+- Some estimates or margins of error are unavailable. I retained these as missing values rather than replacing them with zero.
+
+- The two-person family category has `r df_q3_summary$missing_income_estimates[df_q3_summary$category == "2-person families"]` missing income estimates.
+
+- There are `r df_q3_summary$missing_income_estimates[df_q3_summary$category == "6-person families"]` missing income estimates for six-person families.
+
+- This suggests that income estimates are less consistently available for some of the larger family-size categories.
+
+- Values that cannot be represented as exact numerical estimates are also treated as missing.
+
+- The later analysis therefore describes the available numerical estimates rather than every family-size category in every county.
 
 ### **q4** Convert the margin of error to standard error. Additionally, compute a 99% confidence interval on income, and normalize the standard error to `income_CV = income_SE / income_estimate`. Provide these columns with the names `income_SE, income_lo, income_hi, income_CV`.
 
+The Census Bureau reports margins of error using a 90% confidence level. We can convert these margins of error to standard errors using
+
+$$
+SE = \frac{MOE}{1.645}.
+$$
+
+A normal approximation for a 99% confidence interval is
+
+$$
+\hat{\theta} \pm z_{0.995}SE.
+$$
+
+The coefficient of variation is calculated using
+
+$$
+CV = \frac{SE}{\hat{\theta}}.
+$$
+
 ```{r q4-task}
+z_99 <- qnorm(0.995)
+
+df_q4 <-
+  df_q3 %>%
+  mutate(
+    income_SE = income_moe / 1.645,
+    income_lo = income_estimate - z_99 * income_SE,
+    income_hi = income_estimate + z_99 * income_SE,
+    income_CV = if_else(
+      income_estimate > 0,
+      income_SE / income_estimate,
+      NA_real_
+    )
+  )
 
 df_q4
 ```
 
-Use the following tests to check your work:
+Use the following tests to check the calculations.
 
 ```{r q4-tests}
-## NOTE: No need to edit
-assertthat::assert_that(setequal(
-  names(df_q4),
-  c("Geography", "geographic_area_name", "category", "income_estimate", "income_moe",
-    "income_SE", "income_lo", "income_hi", "income_CV")
-))
+assertthat::assert_that(
+  setequal(
+    names(df_q4),
+    c(
+      "Geography",
+      "geographic_area_name",
+      "category",
+      "income_estimate",
+      "income_moe",
+      "income_SE",
+      "income_lo",
+      "income_hi",
+      "income_CV"
+    )
+  )
+)
 
 assertthat::assert_that(
   abs(
     df_q4 %>%
-    filter(Geography == "0500000US01001", category == "2-person families") %>%
-    pull(income_SE) - 4050.456
+      filter(
+        Geography == "0500000US01001",
+        category == "2-person families"
+      ) %>%
+      pull(income_SE) - 4050.456
   ) / 4050.456 < 1e-3
 )
 
 assertthat::assert_that(
   abs(
     df_q4 %>%
-    filter(Geography == "0500000US01001", category == "2-person families") %>%
-    pull(income_lo) - 54513.72
+      filter(
+        Geography == "0500000US01001",
+        category == "2-person families"
+      ) %>%
+      pull(income_lo) - 54513.72
   ) / 54513.72 < 1e-3
 )
 
 assertthat::assert_that(
   abs(
     df_q4 %>%
-    filter(Geography == "0500000US01001", category == "2-person families") %>%
-    pull(income_hi) - 75380.28
+      filter(
+        Geography == "0500000US01001",
+        category == "2-person families"
+      ) %>%
+      pull(income_hi) - 75380.28
   ) / 75380.28 < 1e-3
 )
 
 assertthat::assert_that(
   abs(
     df_q4 %>%
-    filter(Geography == "0500000US01001", category == "2-person families") %>%
-    pull(income_CV) - 0.06236556
+      filter(
+        Geography == "0500000US01001",
+        category == "2-person families"
+      ) %>%
+      pull(income_CV) - 0.06236556
   ) / 0.06236556 < 1e-3
 )
 
 print("Nice!")
 ```
 
-One last wrangling step: We need to join the two datasets so we can compare population with income.
+I used Autauga County as an example to understand what these different quantities tell us.
+
+```{r q4-example}
+df_autauga <-
+  df_q4 %>%
+  filter(
+    Geography == "0500000US01001",
+    category == "2-person families"
+  )
+
+df_autauga %>%
+  select(
+    income_estimate,
+    income_moe,
+    income_SE,
+    income_lo,
+    income_hi,
+    income_CV
+  ) %>%
+  knitr::kable(digits = 4)
+```
+
+I also compared the original 90% confidence interval with the calculated 99% confidence interval.
+
+```{r q4-confidence-comparison}
+tibble(
+  confidence_level = c("90%", "99%"),
+  lower_bound = c(
+    df_autauga$income_estimate - df_autauga$income_moe,
+    df_autauga$income_lo
+  ),
+  upper_bound = c(
+    df_autauga$income_estimate + df_autauga$income_moe,
+    df_autauga$income_hi
+  )
+) %>%
+  mutate(
+    interval_width = upper_bound - lower_bound
+  ) %>%
+  knitr::kable(digits = 2)
+```
+
+**Observations:**
+
+- The estimated median income for two-person families in Autauga County is `r scales::dollar(df_autauga$income_estimate, accuracy = 1)`.
+
+- The standard error is approximately `r scales::dollar(df_autauga$income_SE, accuracy = 0.01)`.
+
+- The 99% confidence interval extends from approximately `r scales::dollar(df_autauga$income_lo, accuracy = 1)` to `r scales::dollar(df_autauga$income_hi, accuracy = 1)`.
+
+- The coefficient of variation is approximately `r scales::percent(df_autauga$income_CV, accuracy = 0.01)`. This means that the standard error is about this percentage of the estimated median income.
+
+- A larger coefficient of variation indicates greater uncertainty relative to the size of the estimate.
+
+- Increasing the confidence level from 90% to 99% produces a wider confidence interval because we are using a larger critical value.
+
+- The confidence interval estimates uncertainty in the population median. It does not describe the range of incomes earned by individual families.
+
+- If we repeated the sampling process many times and constructed confidence intervals using the same procedure, approximately 99% of those intervals would contain the true population median under the assumptions of the method.
+
+- If an interval extends below zero, I retain the calculated value because it comes from the requested normal approximation. Such an endpoint should not be interpreted as evidence that the actual median income must be negative.
 
 ### **q5** Join `df_q4` and `df_pop`.
 
 ```{r q5-task}
-## TODO: Join df_q4 and df_pop by the appropriate column
+df_pop_join <-
+  df_pop %>%
+  select(
+    Geography,
+    population_estimate
+  )
+
+assertthat::assert_that(
+  !anyDuplicated(df_pop_join$Geography)
+)
+
+df_data <-
+  df_q4 %>%
+  left_join(
+    df_pop_join,
+    by = "Geography"
+  )
 
 df_data
 ```
 
+I checked whether joining the datasets introduced additional rows or left any geographic areas without matching population estimates.
+
+```{r q5-verification}
+df_unmatched <-
+  df_q4 %>%
+  distinct(Geography) %>%
+  anti_join(
+    df_pop_join,
+    by = "Geography"
+  )
+
+df_join_summary <-
+  tibble(
+    income_rows_before_join = nrow(df_q4),
+    rows_after_join = nrow(df_data),
+    counties_after_join = n_distinct(df_data$Geography),
+    unmatched_counties = nrow(df_unmatched),
+    counties_without_population = n_distinct(
+      df_data$Geography[is.na(df_data$population_estimate)]
+    )
+  )
+
+df_join_summary %>%
+  knitr::kable()
+
+assertthat::assert_that(
+  nrow(df_data) == nrow(df_q4)
+)
+
+assertthat::assert_that(
+  nrow(df_unmatched) == 0
+)
+```
+
+**Observations:**
+
+- I joined the two datasets using the Census geographic identifier rather than the county name.
+
+- This is important because counties in different states can have the same name.
+
+- The joined dataset contains `r format(nrow(df_data), big.mark = ",")` geographic area and family-size records.
+
+- The number of rows remained unchanged after the join, which confirms that the population dataset did not introduce duplicate matches.
+
+- There are `r df_join_summary$unmatched_counties` geographic areas without a matching record in the population dataset.
+
+- There are `r df_join_summary$counties_without_population` geographic areas without a usable population estimate.
+
+- We can now investigate the relationship between county population, median income, and uncertainty.
+
 # Analysis
-
-<!-- ----------------------------------------------------------------------- -->
-
-We now have both estimates and confidence intervals for `\\d-person families`. Now we can compare cases with quantified uncertainties: Let's practice!
 
 ### **q6** Study the following graph, making sure to note what you can *and can't* conclude based on the estimates and confidence intervals. Document your observations below and answer the questions.
 
-```{r q6-task}
-## NOTE: No need to edit; run and inspect
-wid <- 0.5
+The following graph compares median family income estimates and their 99% confidence intervals for Massachusetts counties.
 
-df_data %>%
-  filter(str_detect(geographic_area_name, "Massachusetts")) %>%
-  mutate(
-    county = str_remove(geographic_area_name, " County,.*$"),
-    county = fct_reorder(county, income_estimate)
+```{r q6-task, fig.width=10, fig.height=9}
+wid <- 0.6
+
+df_ma <-
+  df_data %>%
+  filter(
+    str_detect(
+      geographic_area_name,
+      ", Massachusetts$"
+    ),
+    is.finite(income_estimate),
+    is.finite(income_lo),
+    is.finite(income_hi)
   ) %>%
-
-  ggplot(aes(county, income_estimate, color = category)) +
-  geom_errorbar(
-    aes(ymin = income_lo, ymax = income_hi),
-    position = position_dodge(width = wid)
-  ) +
-  geom_point(position = position_dodge(width = wid)) +
-
-  coord_flip() +
-  labs(
-    x = "County",
-    y = "Median Household Income"
+  mutate(
+    county = str_remove(
+      geographic_area_name,
+      " County,.*$"
+    ),
+    interval_width = income_hi - income_lo
   )
+
+df_ma %>%
+  mutate(
+    county = fct_reorder(
+      county,
+      income_estimate,
+      .fun = median
+    )
+  ) %>%
+  ggplot(
+    mapping = aes(
+      x = county,
+      y = income_estimate,
+      color = category
+    )
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = income_lo,
+      ymax = income_hi
+    ),
+    position = position_dodge(width = wid),
+    width = 0.3
+  ) +
+  geom_point(
+    position = position_dodge(width = wid),
+    size = 2
+  ) +
+  coord_flip() +
+  scale_y_continuous(
+    labels = scales::label_dollar()
+  ) +
+  labs(
+    title = "Median Family Income in Massachusetts",
+    x = "County",
+    y = "Median family income",
+    color = "Family size"
+  ) +
+  theme_minimal()
 ```
 
-**Observations**:
+I summarized the highest and lowest available income estimates for each family-size category to support my observations about the graph.
 
-- Document your observations here.
-  - (Your response here)
-  - (Your response here)
-  - ...
-- Can you confidently distinguish between household incomes in Suffolk county? Why or why not?
-  - (Your response here)
+```{r q6-income-summary}
+df_ma_income_summary <-
+  df_ma %>%
+  group_by(category) %>%
+  summarize(
+    highest_county = county[which.max(income_estimate)],
+    highest_income = max(income_estimate),
+    lowest_county = county[which.min(income_estimate)],
+    lowest_income = min(income_estimate),
+    .groups = "drop"
+  )
+
+df_ma_income_summary %>%
+  knitr::kable(digits = 0)
+```
+
+I also calculated the widths of the confidence intervals to identify which estimates have the greatest absolute uncertainty.
+
+```{r q6-interval-width}
+df_widest <-
+  df_ma %>%
+  arrange(desc(interval_width)) %>%
+  select(
+    county,
+    category,
+    income_estimate,
+    interval_width
+  ) %>%
+  slice_head(n = 10)
+
+df_widest %>%
+  knitr::kable(digits = 0)
+
+df_county_width <-
+  df_ma %>%
+  group_by(county) %>%
+  summarize(
+    available_categories = n(),
+    median_interval_width = median(interval_width),
+    maximum_interval_width = max(interval_width),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(median_interval_width))
+
+df_county_width %>%
+  knitr::kable(digits = 0)
+```
+
+```{r q6-width-plot}
+df_county_width %>%
+  ggplot(
+    mapping = aes(
+      x = fct_reorder(county, median_interval_width),
+      y = median_interval_width
+    )
+  ) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  scale_y_continuous(
+    labels = scales::label_dollar()
+  ) +
+  labs(
+    title = "Typical Confidence Interval Width by County",
+    x = "County",
+    y = "Median width of available 99% confidence intervals"
+  ) +
+  theme_minimal()
+```
+
+```{r q6-family-size-summary}
+df_ma_family_summary <- df_ma %>%
+  group_by(category) %>%
+  summarize(counties = n_distinct(county),
+            median_of_county_income_estimates = median(income_estimate),
+            median_interval_width = median(interval_width), .groups = "drop") %>%
+  arrange(category)
+
+knitr::kable(df_ma_family_summary, digits = 0)
+
+df_ma_complete <- df_ma %>%
+  group_by(county) %>%
+  filter(n_distinct(category) == 5) %>% ungroup()
+
+df_ma_paired <- df_ma_complete %>%
+  select(county, category, income_estimate, interval_width) %>%
+  pivot_wider(names_from = category, values_from = c(income_estimate, interval_width)) %>%
+  summarize(counties = n(),
+            higher_income_six_vs_two = sum(`income_estimate_6-person families` >
+                                          `income_estimate_2-person families`),
+            wider_interval_six_vs_two = sum(`interval_width_6-person families` >
+                                            `interval_width_2-person families`))
+
+knitr::kable(df_ma_paired)
+```
+
+The table compares the median of the county-level income estimates and the typical 99% interval width for each family size. Among the `r df_ma_paired$counties` counties with all five estimates available, `r df_ma_paired$higher_income_six_vs_two` have a higher six-person than two-person income estimate, and `r df_ma_paired$wider_interval_six_vs_two` have a wider six-person interval. Comparing the same counties helps avoid changes in county composition. These are unweighted summaries of county-level estimates, not estimates of statewide median family income. A wider confidence interval indicates less precision, not a wider range of individual families' incomes.
+
+#### Suffolk County
+
+I wanted to examine Suffolk County separately to determine how much the confidence intervals overlap across different family sizes.
+
+```{r q6-suffolk}
+df_suffolk <-
+  df_ma %>%
+  filter(county == "Suffolk") %>%
+  arrange(category)
+
+df_suffolk %>%
+  select(
+    category,
+    income_estimate,
+    income_SE,
+    income_lo,
+    income_hi,
+    interval_width
+  ) %>%
+  knitr::kable(digits = 2)
+```
+
+```{r q6-suffolk-plot}
+df_suffolk %>%
+  ggplot(
+    mapping = aes(
+      x = category,
+      y = income_estimate
+    )
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = income_lo,
+      ymax = income_hi
+    ),
+    width = 0.2,
+    color = "steelblue"
+  ) +
+  geom_point(size = 3) +
+  scale_y_continuous(
+    labels = scales::label_dollar()
+  ) +
+  labs(
+    title = "Median Family Income in Suffolk County",
+    x = "Family size",
+    y = "Median family income"
+  ) +
+  theme_minimal()
+```
+
+```{r q6-suffolk-comparisons}
+df_suffolk_pairs <-
+  crossing(
+    category_a = df_suffolk$category,
+    category_b = df_suffolk$category
+  ) %>%
+  filter(category_a < category_b) %>%
+  left_join(
+    df_suffolk %>%
+      transmute(
+        category_a = category,
+        lower_a = income_lo,
+        upper_a = income_hi
+      ),
+    by = "category_a"
+  ) %>%
+  left_join(
+    df_suffolk %>%
+      transmute(
+        category_b = category,
+        lower_b = income_lo,
+        upper_b = income_hi
+      ),
+    by = "category_b"
+  ) %>%
+  mutate(
+    intervals_overlap =
+      lower_a <= upper_b & lower_b <= upper_a
+  )
+
+df_suffolk_pairs %>%
+  select(
+    category_a,
+    category_b,
+    intervals_overlap
+  ) %>%
+  knitr::kable()
+
+n_overlapping <-
+  sum(df_suffolk_pairs$intervals_overlap)
+
+n_pairs <-
+  nrow(df_suffolk_pairs)
+```
+
+**Observations:**
+
+- What patterns are visible across Massachusetts counties?
+
+  - The graph shows that median family income varies across both counties and family sizes.
+
+  - For two-person families, the highest available median income estimate is in `r df_ma_income_summary$highest_county[df_ma_income_summary$category == "2-person families"]` County, at `r scales::dollar(df_ma_income_summary$highest_income[df_ma_income_summary$category == "2-person families"], accuracy = 1)`.
+
+  - The lowest available estimate for the same family size is in `r df_ma_income_summary$lowest_county[df_ma_income_summary$category == "2-person families"]` County, at `r scales::dollar(df_ma_income_summary$lowest_income[df_ma_income_summary$category == "2-person families"], accuracy = 1)`.
+
+  - Norfolk County has the highest available income estimates for `r sum(df_ma_income_summary$highest_county == "Norfolk")` out of the five family-size categories.
+
+  - Comparing families of the same size helps make the comparison more meaningful because we are not mixing different family-size categories.
+
+  - The confidence intervals also vary considerably in width, which shows that some income estimates are much more precise than others.
+
+  - A county having a higher estimated median income does not necessarily mean that its true median income is higher. We need to consider the uncertainty associated with both estimates.
+
+- Can you confidently distinguish between incomes for different family sizes in Suffolk County? Why or why not?
+
+  - There are `r n_pairs` pairwise comparisons between the available family-size categories in Suffolk County.
+
+  - Of these, `r n_overlapping` pairs have overlapping 99% confidence intervals.
+
+  - `r if (n_overlapping == n_pairs) "All of the available pairwise confidence intervals overlap, so the graph does not provide clear visual separation between the categories." else if (n_overlapping > 0) "Some confidence intervals overlap while others do not, so the strength of the visual evidence differs depending on which family sizes we compare." else "The available confidence intervals do not overlap, which provides visual evidence of separation between the estimates."`
+
+  - The estimated median income for two-person families in Suffolk County is `r scales::dollar(df_suffolk$income_estimate[df_suffolk$category == "2-person families"], accuracy = 1)`, while the estimate for six-person families is `r scales::dollar(df_suffolk$income_estimate[df_suffolk$category == "6-person families"], accuracy = 1)`.
+
+  - Although the point estimates increase with family size in Suffolk County, the uncertainty associated with these estimates makes it difficult to distinguish between the categories using the graph alone.
+
+  - Overlapping confidence intervals do not prove that the population medians are equal.
+
+  - Similarly, comparing separate confidence intervals is not the same as constructing a confidence interval for the difference between two median income estimates.
+
+  - To formally determine whether specific family sizes differ, I would need an appropriate standard error for the difference, accounting for any dependence between the estimates.
+
 - Which counties have the widest confidence intervals?
-  - (Your response here)
 
-In the next task you'll investigate the relationship between population and uncertainty.
+  - The widest individual confidence interval belongs to `r df_widest$county[1]` County for `r df_widest$category[1]`.
+
+  - Its width is approximately `r scales::dollar(df_widest$interval_width[1], accuracy = 1)`.
+
+  - When comparing counties using their median confidence interval width, `r paste(head(df_county_width$county, 3), collapse = ", ")` have the three largest typical widths among the available estimates.
+
+  - Wider confidence intervals indicate greater absolute uncertainty in the reported median incomes.
+
+  - This could be related to smaller survey samples or greater income variability within those family-size categories.
+
+  - Some counties do not have usable estimates for every family-size category. The median interval width comparison therefore uses the available categories for each county.
+
+  - We would need information about the actual survey sample sizes and the distribution of family incomes to determine which explanation contributes more to the observed uncertainty.
 
 ### **q7** Plot the standard error against population for all counties. Create a visual that effectively highlights the trends in the data. Answer the questions under *observations* below.
 
-*Hint*: Remember that standard error is a function of *both* variability (e.g. variance) and sample size.
+Plot income standard error against county population for all available counties.
 
-```{r q7-task}
+```{r q7-task, fig.width=11, fig.height=8}
+df_q7 <-
+  df_data %>%
+  filter(
+    is.finite(population_estimate),
+    is.finite(income_SE),
+    population_estimate > 0,
+    income_SE > 0
+  )
+
+df_q7 %>%
+  ggplot(
+    mapping = aes(
+      x = population_estimate,
+      y = income_SE
+    )
+  ) +
+  geom_point(
+    alpha = 0.25,
+    size = 1,
+    color = "steelblue"
+  ) +
+  geom_smooth(
+    method = "lm",
+    formula = y ~ x,
+    se = FALSE,
+    color = "darkorange"
+  ) +
+  facet_wrap(~ category) +
+  scale_x_log10(
+    labels = scales::label_comma()
+  ) +
+  scale_y_log10(
+    labels = scales::label_dollar()
+  ) +
+  labs(
+    title = "Population and Uncertainty in Median Family Income",
+    x = "County population (log scale)",
+    y = "Income standard error (log scale)"
+  ) +
+  theme_minimal()
 ```
 
-**Observations**:
+I used logarithmic scales because county populations and standard errors vary across several orders of magnitude. This makes it easier to examine both smaller and larger counties on the same graph.
 
-- What *overall* trend do you see between `SE` and population? Why might this trend exist?
-  - (Your response here)
-- What does this *overall* trend tell you about the relative ease of studying small vs large counties?
-  - (Your response here)
+The orange lines summarize the relationship between population and standard error on the logarithmic scales.
+
+Only positive and finite values are included because zero and negative values cannot be represented on logarithmic axes.
+
+I also calculated Spearman correlations to determine whether there is an overall increasing or decreasing relationship within each family-size category.
+
+```{r q7-correlation}
+df_q7_correlation <-
+  df_q7 %>%
+  group_by(category) %>%
+  summarize(
+    county_records = n(),
+    spearman_correlation = cor(
+      population_estimate,
+      income_SE,
+      method = "spearman"
+    ),
+    .groups = "drop"
+  )
+
+df_q7_correlation %>%
+  knitr::kable(digits = 4)
+
+n_negative <-
+  sum(df_q7_correlation$spearman_correlation < 0)
+```
+
+To further support the comparison between small and large counties, I divided counties into four groups based on their population.
+
+```{r q7-population-groups}
+df_population_groups <-
+  df_pop_join %>%
+  filter(
+    is.finite(population_estimate),
+    population_estimate > 0
+  ) %>%
+  mutate(
+    population_group = ntile(population_estimate, 4),
+    population_group = factor(
+      population_group,
+      levels = 1:4,
+      labels = c(
+        "Smallest 25%",
+        "Second 25%",
+        "Third 25%",
+        "Largest 25%"
+      )
+    )
+  ) %>%
+  select(
+    Geography,
+    population_group
+  )
+
+df_q7_grouped <-
+  df_q7 %>%
+  left_join(
+    df_population_groups,
+    by = "Geography"
+  )
+
+df_q7_group_summary <-
+  df_q7_grouped %>%
+  group_by(
+    category,
+    population_group
+  ) %>%
+  summarize(
+    median_SE = median(income_SE),
+    county_records = n(),
+    .groups = "drop"
+  )
+
+df_q7_group_summary %>%
+  knitr::kable(digits = 2)
+```
+
+```{r q7-group-plot, fig.width=10, fig.height=7}
+df_q7_group_summary %>%
+  ggplot(
+    mapping = aes(
+      x = population_group,
+      y = median_SE,
+      color = category,
+      group = category
+    )
+  ) +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 2.5) +
+  scale_y_continuous(
+    labels = scales::label_dollar()
+  ) +
+  labs(
+    title = "Typical Standard Error by County Population",
+    x = "County population group",
+    y = "Median income standard error",
+    color = "Family size"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(
+      angle = 20,
+      hjust = 1
+    )
+  )
+```
+
+```{r q7-group-comparison}
+df_q7_two_person <-
+  df_q7_group_summary %>%
+  filter(category == "2-person families")
+
+small_county_SE <-
+  df_q7_two_person %>%
+  filter(population_group == "Smallest 25%") %>%
+  pull(median_SE)
+
+large_county_SE <-
+  df_q7_two_person %>%
+  filter(population_group == "Largest 25%") %>%
+  pull(median_SE)
+
+tibble(
+  smallest_counties_median_SE = small_county_SE,
+  largest_counties_median_SE = large_county_SE,
+  ratio = small_county_SE / large_county_SE
+) %>%
+  knitr::kable(digits = 2)
+```
+
+**Observations:**
+
+- What overall trend do you see between standard error and population? Why might this trend exist?
+
+  - The Spearman correlation is negative for `r n_negative` out of `r nrow(df_q7_correlation)` family-size categories.
+
+  - For two-person families, the correlation between county population and standard error is `r round(df_q7_correlation$spearman_correlation[df_q7_correlation$category == "2-person families"], 3)`.
+
+  - For six-person families, the corresponding correlation is `r round(df_q7_correlation$spearman_correlation[df_q7_correlation$category == "6-person families"], 3)`.
+
+  - The negative relationship is stronger for two-person families than for six-person families. This suggests that population alone may be less informative about uncertainty for larger family-size categories.
+
+  - The median standard error for two-person families in the smallest population quartile is `r scales::dollar(small_county_SE, accuracy = 1)`.
+
+  - In the largest population quartile, the corresponding median standard error is `r scales::dollar(large_county_SE, accuracy = 1)`.
+
+  - The median standard error in the smallest population quartile is approximately `r round(small_county_SE / large_county_SE, 2)` times that of the largest population quartile.
+
+  - These comparisons allow us to examine the relationship without relying only on the visual appearance of the scatterplots.
+
+  - Larger counties may have larger effective survey sample sizes, which would help explain lower standard errors.
+
+  - Standard error also depends on the variability of the quantity being measured. Two counties with similar populations can therefore have different standard errors.
+
+  - County population is not the same thing as the number of families sampled by the ACS. It is only an approximate indicator of the number of people who could contribute to the survey estimates.
+
+- What does this overall trend tell you about the relative ease of studying small and large counties?
+
+  - Studying smaller counties may be more difficult when fewer survey observations are available.
+
+  - Greater uncertainty can make it harder to distinguish between county income estimates or between different family-size categories within the same county.
+
+  - Larger counties may provide more precise estimates, but this is not guaranteed for every county.
+
+  - Some family-size categories may be uncommon even in relatively large counties.
+
+  - The population group table also shows that estimates for larger families are less consistently available in smaller counties.
+
+  - To investigate this further, I would want the actual ACS sample sizes, survey weights, and income variability within each county and family-size category.
+
+  - These would help determine whether the observed differences in standard error are primarily explained by sample size, income variability, or survey design.
 
 # Going Further
 
-<!-- ----------------------------------------------------------------------- -->
-
-Now it's your turn! You have income data for every county in the United States: Pose your own question and try to answer it with the data.
-
 ### **q8** Pose your own question about the data. Create a visualization (or table) here, and document your observations.
 
+**My question:** Is family size associated with the relative uncertainty of median income estimates?
+
+For the previous question, I investigated how the population of a county relates to the standard error of its income estimates.
+
+I now want to see whether estimates for larger families tend to have greater relative uncertainty than estimates for smaller families.
+
+I chose to use the coefficient of variation instead of standard error because median income can differ substantially between family sizes.
+
+The coefficient of variation allows me to compare uncertainty relative to the size of each estimate.
+
 ```{r q8-task}
-## TODO: Pose and answer your own question about the data
+df_q8_available <-
+  df_data %>%
+  filter(
+    is.finite(income_CV),
+    income_CV >= 0,
+    income_estimate > 0
+  )
+
+df_q8_availability <-
+  df_q8_available %>%
+  group_by(category) %>%
+  summarize(
+    available_counties = n_distinct(Geography),
+    .groups = "drop"
+  )
+
+df_q8_availability %>%
+  knitr::kable()
 ```
 
-**Observations**:
+To make the comparison more consistent, I restricted the main analysis to counties with usable estimates for all five family-size categories.
 
-- Document your observations here
+```{r q8-complete-counties}
+n_categories <-
+  n_distinct(df_q3$category)
 
-Ideas:
+df_complete_counties <-
+  df_q8_available %>%
+  group_by(Geography) %>%
+  summarize(
+    available_categories = n_distinct(category),
+    .groups = "drop"
+  ) %>%
+  filter(
+    available_categories == n_categories
+  )
 
-- Compare trends across counties that are relevant to you; e.g. places you've lived, places you've been, places in the US that are interesting to you.
-- In q3 we tidied the median `\\d-person families` columns only.
-  - Tidy the other median columns to learn about other people groups.
-  - Tidy the percentage columns to learn about how many households of each category are in each county.
-- Your own idea!
+df_q8 <-
+  df_q8_available %>%
+  semi_join(
+    df_complete_counties,
+    by = "Geography"
+  )
+
+assertthat::assert_that(
+  nrow(df_q8) > 0
+)
+
+nrow(df_complete_counties)
+```
+
+I calculated how many geographic areas were retained and excluded from this complete-case analysis.
+
+```{r q8-coverage}
+df_q8_coverage <-
+  tibble(
+    total_counties = n_distinct(df_data$Geography),
+    included_counties = nrow(df_complete_counties)
+  ) %>%
+  mutate(
+    excluded_counties = total_counties - included_counties,
+    percentage_included =
+      100 * included_counties / total_counties
+  )
+
+df_q8_coverage %>%
+  knitr::kable(digits = 2)
+```
+
+```{r q8-summary}
+df_q8_summary <-
+  df_q8 %>%
+  group_by(category) %>%
+  summarize(
+    counties = n_distinct(Geography),
+    median_income = median(income_estimate),
+    median_SE = median(income_SE),
+    median_CV = median(income_CV),
+    lower_quartile_CV = quantile(income_CV, 0.25),
+    upper_quartile_CV = quantile(income_CV, 0.75),
+    .groups = "drop"
+  )
+
+df_q8_summary %>%
+  mutate(
+    across(
+      contains("CV"),
+      ~ 100 * .x
+    )
+  ) %>%
+  rename(
+    median_CV_percent = median_CV,
+    lower_quartile_percent = lower_quartile_CV,
+    upper_quartile_percent = upper_quartile_CV
+  ) %>%
+  knitr::kable(digits = 2)
+```
+
+```{r q8-visualization, fig.width=9, fig.height=6}
+df_q8 %>%
+  ggplot(
+    mapping = aes(
+      x = category,
+      y = income_CV
+    )
+  ) +
+  geom_boxplot(
+    fill = "lightblue",
+    outlier.alpha = 0.2
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent()
+  ) +
+  labs(
+    title = "Relative Income Uncertainty by Family Size",
+    x = "Family size",
+    y = "Coefficient of variation"
+  ) +
+  theme_minimal()
+```
+
+The boxplots show the distribution of coefficients of variation across the same set of counties for each family size.
+
+The middle line in each box represents the median coefficient of variation. The box contains the middle 50% of observations.
+
+```{r q8-median-comparison}
+df_q8_summary %>%
+  ggplot(
+    mapping = aes(
+      x = category,
+      y = median_CV,
+      group = 1
+    )
+  ) +
+  geom_line(
+    color = "steelblue",
+    linewidth = 1
+  ) +
+  geom_point(
+    color = "steelblue",
+    size = 3
+  ) +
+  geom_text(
+    aes(
+      label = scales::percent(
+        median_CV,
+        accuracy = 0.1
+      )
+    ),
+    vjust = -1
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    expand = expansion(mult = c(0.05, 0.2))
+  ) +
+  labs(
+    title = "Typical Relative Uncertainty by Family Size",
+    x = "Family size",
+    y = "Median coefficient of variation"
+  ) +
+  theme_minimal()
+```
+
+I also compared two-person and six-person families within each county rather than only comparing the overall distributions. This helps account for differences in which counties are represented in each category.
+
+```{r q8-paired-comparison}
+df_q8_paired <-
+  df_q8 %>%
+  filter(
+    category %in% c(
+      "2-person families",
+      "6-person families"
+    )
+  ) %>%
+  select(
+    Geography,
+    category,
+    income_CV
+  ) %>%
+  pivot_wider(
+    names_from = category,
+    values_from = income_CV
+  ) %>%
+  mutate(
+    difference =
+      `6-person families` - `2-person families`
+  )
+
+df_q8_paired_summary <-
+  df_q8_paired %>%
+  summarize(
+    counties = n(),
+    counties_higher_for_six = sum(difference > 0),
+    counties_higher_for_two = sum(difference < 0),
+    counties_equal = sum(difference == 0),
+    proportion_higher_for_six =
+      mean(difference > 0),
+    median_difference =
+      median(difference)
+  )
+
+df_q8_paired_summary %>%
+  knitr::kable(digits = 4)
+```
+
+```{r q8-extremes}
+df_q8_low <-
+  df_q8_summary %>%
+  slice_min(
+    median_CV,
+    n = 1,
+    with_ties = FALSE
+  )
+
+df_q8_high <-
+  df_q8_summary %>%
+  slice_max(
+    median_CV,
+    n = 1,
+    with_ties = FALSE
+  )
+```
+
+**Observations:**
+
+- The analysis includes `r format(nrow(df_complete_counties), big.mark = ",")` counties and county equivalents with available estimates for all five family-size categories.
+
+- This represents approximately `r round(df_q8_coverage$percentage_included, 2)`% of the geographic areas in the original dataset.
+
+- A total of `r df_q8_coverage$excluded_counties` geographic areas were excluded because they did not have usable coefficients of variation for all five categories.
+
+- The family-size category with the lowest median coefficient of variation is `r df_q8_low$category`, with a median CV of `r scales::percent(df_q8_low$median_CV, accuracy = 0.01)`.
+
+- The category with the highest median coefficient of variation is `r df_q8_high$category`, with a median CV of `r scales::percent(df_q8_high$median_CV, accuracy = 0.01)`.
+
+- The highest median coefficient of variation is approximately `r round(df_q8_high$median_CV / df_q8_low$median_CV, 2)` times the lowest median coefficient of variation.
+
+- The median coefficients of variation for three-person and four-person families are quite similar. The increase in relative uncertainty is therefore not necessarily equally large between every successive family-size category.
+
+- When comparing two-person and six-person families within the same county, `r scales::percent(df_q8_paired_summary$proportion_higher_for_six, accuracy = 0.1)` of counties have a higher coefficient of variation for six-person families.
+
+- This corresponds to `r format(df_q8_paired_summary$counties_higher_for_six, big.mark = ",")` out of `r format(df_q8_paired_summary$counties, big.mark = ",")` geographic areas in the comparison.
+
+- The median difference between the coefficients of variation for six-person and two-person families is `r round(100 * df_q8_paired_summary$median_difference, 2)` percentage points.
+
+- `r if (df_q8_paired_summary$proportion_higher_for_six > 0.5) "This supports the idea that estimates for larger families tend to have greater relative uncertainty in the counties included in the analysis." else if (df_q8_paired_summary$proportion_higher_for_six < 0.5) "This does not support the expectation that estimates for six-person families generally have greater relative uncertainty than those for two-person families." else "Neither category has a higher coefficient of variation in a majority of the included counties."`
+
+- One possible explanation is that larger families may be less common, resulting in fewer survey observations for these categories.
+
+- However, this analysis does not establish that family size itself causes greater uncertainty.
+
+- The variability of income within each family-size category may also contribute to the differences.
+
+- Restricting the analysis to counties with all five categories makes the comparison more consistent, but it may exclude counties with smaller populations or fewer available estimates.
+
+- Each county contributes equally to this analysis. The results therefore describe patterns across the included geographic areas rather than across all individual families in the United States.
+
+- To better understand the reason for these differences, I would want to compare the actual survey sample sizes and income variability for each family-size category within each county.
+
+# Overall Reflection
+
+This challenge helped me understand why it is important to consider the uncertainty associated with an estimate rather than looking only at the estimated value.
+
+When comparing median income across Massachusetts counties, I found that the confidence intervals were important for understanding how confidently we could distinguish between estimates. Even when the estimated incomes were different, the confidence intervals sometimes overlapped considerably.
+
+I also learned that standard error and the coefficient of variation provide different information. Standard error describes uncertainty in the original units of the estimate, while the coefficient of variation describes uncertainty relative to the size of the estimate.
+
+The population analysis showed that estimates from smaller counties tend to have larger standard errors. However, population is not the same as the actual survey sample size, so we cannot use this relationship alone to explain the differences in uncertainty.
+
+Comparing family-size categories showed me that uncertainty can vary across different subgroups even when we are studying the same counties. In particular, the estimates for six-person families generally had greater relative uncertainty than those for two-person families.
+
+I also learned that missing data can affect which observations are included in an analysis. Restricting my comparison to counties with complete estimates allowed me to compare the same geographic areas across all five family-size categories, but it also limited the population to which I could generalize my observations.
+
+Overall, this challenge made it clear that a reported estimate should not be interpreted without considering its uncertainty, the sampling process, and the population it represents.
 
 # References
 
-<!-- ----------------------------------------------------------------------- -->
+- United States Census Bureau. American Community Survey, 2018 Five-Year Estimates, Table B01003: Total Population.
 
-[1] Spielman SE, Folch DC, Nagle NN (2014) Patterns and causes of uncertainty in the American Community Survey. Applied Geography 46: 147–157. <pmid:25404783> [link](https://www.sciencedirect.com/science/article/pii/S0143622813002518?casa_token=VddzQ1-spHMAAAAA:FTq92LXgiPVloJUVjnHs8Ma1HwvPigisAYtzfqaGbbRRwoknNqZ6Y2IzszmGgIGH4JAPzQN0)
+  https://data.census.gov/table/ACSDT5Y2018.B01003
+
+- United States Census Bureau. American Community Survey, 2018 Five-Year Estimates, Table S1903: Median Income in the Past 12 Months.
+
+  https://data.census.gov/table/ACSST5Y2018.S1903
+
+- United States Census Bureau. Using ACS Estimates and Margin of Error.
+
+  https://www.census.gov/data/academy/webinars/2020/calculating-margins-of-error-acs.html
+
+- Spielman, S. E., Folch, D. C., and Nagle, N. N. Patterns and Causes of Uncertainty in the American Community Survey. Applied Geography, 46, 147â€“157.
+
+  https://doi.org/10.1016/j.apgeog.2013.11.002
+

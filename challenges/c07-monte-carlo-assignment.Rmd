@@ -8,6 +8,16 @@ prerequisites:
   - e-stat06-clt
 ---
 
+# Resubmission Updates
+
+**Grader Comment:** In q4, make one or two observations about the bootstrap distribution before discussing the confidence interval, including where the estimates tend to concentrate.
+
+**Update made:** I added observations about the center and spread of the bootstrap distribution before calculating its percentile interval. I calculated the bootstrap mean, median, standard deviation, and percentage of estimates within 0.02 of my original estimate. I also added reference lines for my original estimate and the true value of pi so that their positions can be compared.
+
+**Additional updates:** I kept my explanation in q6 about using a larger random sample to reduce uncertainty. I also made the confidence interval comparisons and coverage answers depend directly on the calculated results, clarified that the bootstrap distribution is centered near the sample estimate rather than necessarily the true value, and added a boundary test for `stat()`.
+
+**Further updates:** I replaced the deprecated line-width aesthetic in the introductory plot without changing the random seeds, bootstrap, or confidence intervals.
+
 *Purpose*: Random sampling is extremely powerful. To build more intuition for how we can use random sampling to solve problems, we'll tackle what---at first blush---doesn't seem appropriate for a random approach: estimating fundamental deterministic constants. In this challenge you'll work through an example of turning a deterministic problem into a random sampling problem, and practice quantifying uncertainty in your estimate.
 
 <!-- include-rubric -->
@@ -29,7 +39,7 @@ Unlike exercises, **challenges will be graded**. The following rubrics define ho
 | Supported | Some observations not clearly supported by analysis | All observations clearly supported by analysis (table, graph, etc.) |
 | Assessed | Observations include claims not supported by the data, or reflect a level of certainty not warranted by the data | Observations are appropriately qualified by the quality & relevance of the data and (in)conclusiveness of the support |
 | Specified | Uses the phrase "more data are necessary" without clarification | Any statement that "more data are necessary" specifies which *specific* data are needed to answer what *specific* question |
-| Code Styled | Violations of the [style guide](https://style.tidyverse.org/) hinder readability | Code sufficiently close to the [style guide](https://style.tidyverse.org/) |
+| Code Styled | Violations of the [style guide](https://style.tidyverse.org/) hinder readability | Code sufficiently close to the style guide |
 
 ## Submission
 
@@ -64,13 +74,12 @@ The idea behind estimating $\pi$ via Monte Carlo is to set up a probability esti
 ## NOTE: No need to edit; this visual helps explain the pi estimation scheme
 tibble(x = seq(0, 1, length.out = 100)) %>%
   mutate(y = sqrt(1 - x^2)) %>%
-
   ggplot(aes(x, y)) +
   annotate(
     "rect",
     xmin = 0, ymin = 0, xmax = 1, ymax = 1,
     fill = "grey40",
-    size = 1
+    linewidth = 1
   ) +
   geom_ribbon(aes(ymin = 0, ymax = y), fill = "coral") +
   geom_line() +
@@ -115,8 +124,6 @@ Remember in `e-stat02-probability` we learned how to estimate probabilities as t
 Pick a sample size $n$ and generate $n$ points *uniform randomly* in the square $x \in [0, 1]$ and $y \in [0, 1]$.
 
 ```{r q1-task}
-## TASK: Choose a sample size and generate samples
-
 set.seed(123)
 
 n <- 10000
@@ -125,7 +132,6 @@ df_q1 <- tibble(
   x = runif(n, min = 0, max = 1),
   y = runif(n, min = 0, max = 1)
 )
-
 ```
 
 Use the following to check that you've used the correct variable names. (NB. This does not check correctness.)
@@ -134,7 +140,7 @@ Use the following to check that you've used the correct variable names. (NB. Thi
 ## NOTE: Do not edit this code
 # Correct sample size
 assertthat::assert_that(
-  dim(df_q1) %>% 
+  dim(df_q1) %>%
     .[[1]] == n,
   msg = "The sample size should be `n`"
 )
@@ -143,10 +149,11 @@ assertthat::assert_that(
   setequal(names(df_q1), c("x", "y")),
   msg = "df_q1 must include the columns `x` and `y`"
 )
+
 print("Good")
 ```
 
-\###**q2** Write a helper function
+### **q2** Write a helper function
 
 Write a helper function `stat(x, y)` whose average (of the data from `q1`), will be $\pi$. Implement a test for correctness of your implementation, based on the equation
 
@@ -157,19 +164,14 @@ $$\pi = \mathbb{E}[4 \times I_{X \in S_c}].$$
 Answer the questions below.
 
 ```{r q2-task}
-## TASK: Finish implementing this function
-
 stat <- function(x, y) {
   if_else(x^2 + y^2 <= 1, 4, 0)
 }
-
 ```
 
 Implement your own assert statements. They should pass using your implementation of `stat()`, *but* they should also be *correct*.
 
-```{r}
-## TASK: Finish writing these assert statements
-
+```{r q2-assertions}
 # Check a point inside the circle
 assertthat::assert_that(
   tibble(x = 0.3, y = 0.4) %>%
@@ -188,15 +190,23 @@ assertthat::assert_that(
   msg = "Incorrect value when a point is outside the circle"
 )
 
-print("Your assertions passed!")
+# Check a point on the boundary
+assertthat::assert_that(
+  stat(1, 0) == 4,
+  msg = "A point on the boundary should count as inside"
+)
 
+print("Your assertions passed!")
 ```
 
-*Observations*
+**Observations**
 
 - You chose a correct value of `stat(x, y)` when `x, y` is *outside* the circle. Why did you choose this value?
-  - I chose 0 because we only want to count points that fall inside the circle. If a point falls outside, it should not add anything to our estimate. Giving it a value of 0 lets us ignore it when calculating the average.
+
+  - I chose 0 because we only want to count points that fall inside the circle. If a point falls outside, it should not add anything to our estimate. Giving it a value of 0 means that it contributes nothing to the numerator, but it still counts in the total number of sampled points.
+
 - You chose a correct value of `stat(x, y)` when `x, y` is *inside* the circle. Why did you choose this value?
+
   - I chose 4 because we are working with a quarter circle, which has an area of pi divided by 4. The proportion of points that land inside should be close to pi divided by 4, so multiplying that proportion by 4 gives us an estimate of pi. By assigning 4 to each point inside the circle, we can just take the average to get our estimate.
 
 ### **q3** Estimate $\pi$
@@ -204,8 +214,6 @@ print("Your assertions passed!")
 Using your data in `df_q1`, estimate $\pi$.
 
 ```{r q3-task}
-## TASK: Estimate pi using your data from q1
-
 df_q3 <-
   df_q1 %>%
   summarize(
@@ -213,7 +221,6 @@ df_q3 <-
   )
 
 df_q3
-
 ```
 
 Use the following to check that you've used the correct variable names. (NB. This does not check correctness.)
@@ -222,7 +229,7 @@ Use the following to check that you've used the correct variable names. (NB. Thi
 ## NOTE: Do not edit this code
 # Correct sample size
 assertthat::assert_that(
-  dim(df_q3) %>% 
+  dim(df_q3) %>%
     .[[1]] == 1,
   msg = "This result should have just one row"
 )
@@ -231,8 +238,16 @@ assertthat::assert_that(
   setequal(names(df_q3), c("pi_est")),
   msg = "df_q3 must include the column `pi_est`"
 )
+
 print("Good")
 ```
+
+**Observations:**
+
+My Monte Carlo estimate is `r round(df_q3$pi_est, 4)`.
+This differs from the true value by
+`r round(abs(df_q3$pi_est - pi), 4)`. The difference is expected
+to vary across random samples.
 
 ## Quantifying Uncertainty
 
@@ -245,11 +260,11 @@ You now have an estimate of $\pi$, but how trustworthy is that estimate? In `e-s
 Complete the code below to perform a bootstrap resample of your $\pi$ estimate. Answer the questions below.
 
 ```{r q4-task}
-## TASK: Finish the code below
+set.seed(456)
 
 df_q4 <-
   df_q1 %>%
-  bootstraps(., times = 1000) %>%
+  bootstraps(times = 1000) %>%
   mutate(
     pi_est = map_dbl(
       splits,
@@ -264,28 +279,112 @@ df_q4 <-
   )
 
 df_q4 %>%
-  ggplot(aes(pi_est)) +
-  geom_histogram(bins = 30)
-
-
-
+  ggplot(aes(x = pi_est)) +
+  geom_histogram(
+    bins = 30,
+    fill = "steelblue",
+    color = "white"
+  ) +
+  geom_vline(
+    data = tibble(reference = df_q3$pi_est),
+    aes(
+      xintercept = reference,
+      color = "Original estimate"
+    ),
+    linetype = "dashed",
+    linewidth = 0.8
+  ) +
+  geom_vline(
+    data = tibble(reference = pi),
+    aes(
+      xintercept = reference,
+      color = "True value of pi"
+    ),
+    linetype = "dotted",
+    linewidth = 0.8
+  ) +
+  scale_color_manual(
+    values = c(
+      "Original estimate" = "gray20",
+      "True value of pi" = "firebrick"
+    )
+  ) +
+  labs(
+    x = "Bootstrap estimate of pi",
+    y = "Number of bootstrap samples",
+    color = NULL,
+    title = "Bootstrap distribution of pi estimates"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
 ```
 
-*Observations*
+**Observations about the bootstrap distribution:**
 
-- What is a range of plausible values, based on the sampling distribution you've generated?
+Before calculating a confidence interval, I wanted to understand where the
+bootstrap estimates were concentrated and how much they varied.
 
-```{r}
-df_range <- df_q4 %>%
+```{r q4-distribution-summary}
+df_boot_summary <-
+  df_q4 %>%
+  summarize(
+    n_bootstrap = n(),
+    mean_estimate = mean(pi_est),
+    median_estimate = median(pi_est),
+    sd_estimate = sd(pi_est),
+    minimum_estimate = min(pi_est),
+    maximum_estimate = max(pi_est),
+    percentage_near_original =
+      100 * mean(abs(pi_est - df_q3$pi_est) <= 0.02)
+  )
+
+df_boot_summary %>%
+  knitr::kable(digits = 4)
+```
+
+- The bootstrap estimates are centered near
+  `r round(df_boot_summary$median_estimate, 4)`, with a mean of
+  `r round(df_boot_summary$mean_estimate, 4)`. My original estimate
+  from q3 was `r round(df_q3$pi_est, 4)`. These values help explain
+  where the estimates tend to concentrate in the histogram.
+
+- The standard deviation of the bootstrap estimates is
+  `r round(df_boot_summary$sd_estimate, 4)`. Approximately
+  `r round(df_boot_summary$percentage_near_original, 1)`% of the
+  estimates are within 0.02 of my original estimate. This gives
+  me a more specific way to describe how closely the estimates
+  are grouped.
+
+- The estimates vary from
+  `r round(df_boot_summary$minimum_estimate, 4)` to
+  `r round(df_boot_summary$maximum_estimate, 4)` across the 1,000
+  bootstrap samples.
+
+- Something important I noticed is that the bootstrap distribution
+  is centered near the estimate from my original sample, not
+  necessarily near the true value of pi. This makes sense because
+  the bootstrap repeatedly resamples the same original data rather
+  than generating completely new points.
+
+**What is a range of plausible values, based on the sampling distribution you've generated?**
+
+```{r q4-range}
+df_range <-
+  df_q4 %>%
   summarize(
     lower = quantile(pi_est, 0.025),
     upper = quantile(pi_est, 0.975)
   )
 
-print(df_range)
+df_range
 ```
 
-- The estimates are mostly grouped around the value of pi, although they vary a little depending on which points are selected. The range from the 2.5th to the 97.5th percentile gives us a reasonable idea of where most of our estimates fall.
+The central 95% of the bootstrap distribution is approximately
+between `r round(df_range$lower, 4)` and
+`r round(df_range$upper, 4)`. I used the 2.5th and 97.5th
+percentiles instead of the minimum and maximum because the
+extreme bootstrap estimates can vary considerably from one
+simulation to another.
 
 ### **q5** Bootstrap percentile confidence interval
 
@@ -293,19 +392,24 @@ Compute a bootstrap confidence interval for $\pi$ at the 95% confidence level (`
 
 *Hint*: You learned how to do this in `e-stat05-inference` and `e-stat06-clt`.
 
-```{r}
-## TASK: Compute a bootstrap confidence interval at the 95% level (alpha = 0.05)
+```{r q5-task}
+alpha <- 0.05
 
 df_q5 <-
   df_q4 %>%
   summarize(
-    pi_lo = quantile(pi_est, 0.025),
-    pi_up = quantile(pi_est, 0.975)
+    pi_lo = quantile(pi_est, alpha / 2),
+    pi_up = quantile(pi_est, 1 - alpha / 2)
   )
 
 df_q5
-
 ```
+
+**Observations:**
+
+The bootstrap percentile confidence interval is
+[`r round(df_q5$pi_lo, 4)`, `r round(df_q5$pi_up, 4)`].
+This is an estimate of the uncertainty in my Monte Carlo estimate.
 
 ### **q6** CLT confidence interval
 
@@ -316,52 +420,107 @@ Compute a CLT-based confidence interval for $\pi$ at the 95% confidence level (`
 *Hint 2*: You have computed the same thing (a 95% confidence interval) in both q5 and q6. If they disagree strongly, that suggests that you've done something *wrong* in one of the tasks....
 
 ```{r q6-task}
-
 df_q6 <-
   df_q1 %>%
   mutate(value = stat(x, y)) %>%
   summarize(
     pi_est = mean(value),
     se = sd(value) / sqrt(n()),
-    pi_lo = pi_est - qnorm(0.975) * se,
-    pi_up = pi_est + qnorm(0.975) * se
+    pi_lo = pi_est - qnorm(1 - alpha / 2) * se,
+    pi_up = pi_est + qnorm(1 - alpha / 2) * se
   )
 
 df_q6
 
+df_ci_comparison <-
+  bind_rows(
+    Bootstrap = df_q5 %>% select(pi_lo, pi_up),
+    CLT = df_q6 %>% select(pi_lo, pi_up),
+    .id = "method"
+  ) %>%
+  mutate(
+    width = pi_up - pi_lo,
+    contains_pi = pi_lo <= pi & pi <= pi_up
+  )
 
-df_q5 %>%
-  mutate(contains_pi = pi_lo <= pi & pi <= pi_up)
-
-df_q6 %>%
-  mutate(contains_pi = pi_lo <= pi & pi <= pi_up)
-
+df_ci_comparison %>%
+  knitr::kable(digits = 5)
 ```
 
 **Observations**:
 
 - Does your intervals include the true value of $\pi$?
 
-  ```{}
-  ```
+  - Bootstrap CI: `r ifelse(df_ci_comparison$contains_pi[1], "Yes", "No")`.
+  
+  - CLT CI: `r ifelse(df_ci_comparison$contains_pi[2], "Yes", "No")`.
 
-  - (Bootstrap CI: yes or no?)
-    - No
-  - (CLT CI: yes or no?)
-    - No
+  The true value of pi is approximately 3.14159. A 95% confidence
+  interval is not guaranteed to contain the true value for every
+  random sample. The 95% confidence level describes the approximate
+  coverage of the procedure across repeated independent samples,
+  not the probability that pi changes or falls inside this
+  particular interval.
 
 - How closely do your bootstrap CI and CLT CI agree?
 
-  - The two confidence intervals are very similar. The bootstrap interval is from 3.1508 to 3.212, while the CLT interval is from 3.148349 to 3.211651. Their endpoints are only slightly different, which makes sense because both methods use the same data. Neither interval contains the actual value of pi.
+  - The bootstrap interval is from `r round(df_q5$pi_lo, 5)` to
+    `r round(df_q5$pi_up, 5)`, while the CLT interval is from
+    `r round(df_q6$pi_lo, 5)` to `r round(df_q6$pi_up, 5)`.
 
-- Comment on the width of your CI(s). Would your estimate of $\pi$ be good enough for roughly estimating an area (e.g., to buy enough paint for an art project)? Would your estimate of $\pi$ be good enough for precisely calculating a trajectory (e.g., sending a rocket into orbit)?
+  - The lower endpoints differ by
+    `r round(abs(df_q5$pi_lo - df_q6$pi_lo), 5)`, and the upper
+    endpoints differ by
+    `r round(abs(df_q5$pi_up - df_q6$pi_up), 5)`.
 
-  - I think the intervals are fairly narrow, with a width of around 0.06. For something like estimating how much paint to buy, I think this would be accurate enough because a small difference in pi would probably not make much of a difference in the amount of paint needed.
-  - I don't think this estimate would be precise enough for something like calculating a rocket's trajectory. Even though our estimate is close to pi, there is still some uncertainty, and small errors could matter a lot in calculations that require high precision.
+  - I expect these methods to produce similar intervals because
+    they both estimate uncertainty using the same original sample.
+    The bootstrap uses resampling, while the CLT method uses a
+    normal approximation to the sampling distribution of the mean.
+
+- Comment on the width of your CI(s). Would your estimate of $\pi$ be
+  good enough for roughly estimating an area (e.g., to buy enough
+  paint for an art project)? Would your estimate of $\pi$ be good
+  enough for precisely calculating a trajectory (e.g., sending a
+  rocket into orbit)?
+
+  - The bootstrap interval has a width of
+    `r round(df_ci_comparison$width[1], 5)` and the CLT interval
+    has a width of `r round(df_ci_comparison$width[2], 5)`.
+
+  - My point estimate differs from the true value by approximately
+    `r round(100 * abs(df_q3$pi_est - pi) / pi, 2)`%.
+
+  - For something like estimating how much paint to buy, I think
+    this would probably be accurate enough for a rough estimate,
+    especially if I were already planning to buy a little extra.
+    The acceptable error would depend on the size of the project.
+
+  - I would not use this estimate for a calculation requiring very
+    high precision, such as calculating a rocket's trajectory.
+    Small errors can matter in such calculations, and a more
+    precise value of pi is readily available.
 
 - What would be a *valid* way to make your CI more narrow?
 
-  - We could generate more random points instead of using only 10,000. Having a larger sample would reduce the uncertainty in our estimate and make the confidence interval narrower. It would also give us a better chance of getting an estimate closer to the actual value of pi, although that isn't guaranteed for every sample.
+  - We could generate more independent uniform random points
+    instead of using only 10,000. The standard error is proportional
+    to the inverse square root of the sample size, so a larger
+    sample should reduce the uncertainty in our estimate.
+
+  - For example, increasing the sample size from 10,000 to 40,000
+    would be expected to approximately halve the standard error
+    and the width of the confidence interval at the same confidence
+    level.
+
+  - This would also reduce the typical estimation error across
+    repeated samples, although it does not guarantee that every
+    larger sample will produce an estimate closer to the true value.
+
+  - Increasing only the number of bootstrap resamples would make
+    the estimated bootstrap percentiles more stable, but it would
+    not add new information to the original sample or necessarily
+    make the confidence interval narrower.
 
 # References
 

@@ -1,26 +1,114 @@
 ---
 title: "Massachusetts Highway Stops"
 author: "Navya Tiwari"
-date: "`r Sys.Date()`"
 output:
   github_document:
     toc: true
 ---
 
-*Purpose*: in this challenge we use logistic regression to study police stops in massachusetts and understand how different factors relate to the probability of being arrested.
+# Resubmission Updates
 
-*Background*: we will use data from the [Stanford Open Policing Project](https://openpolicing.stanford.edu/data/), specifically the massachusetts state patrol police stops dataset.
+**Grader Comment:** Please submit the .md file! I cannot currently download the Mass data to run in the .Rmd file for general grading.
 
-```{r setup}
+**Update made:** I downloaded the Massachusetts State Police dataset from the Stanford Open Policing Project and completed the analysis locally. The knitted Markdown report includes the code, numerical results, visualizations, and observations for all nine questions.
+
+I will submit the link to the knitted Markdown report along with its supporting figure files so that the analysis can be reviewed without having to download the original dataset.
+
+I also expanded my observations to include numerical comparisons, explained the interpretation of logistic regression coefficients, and discussed the limitations of using recorded police stops to understand differences in arrest and search outcomes.
+
+**Further updates:** I restored the grading rubric and full question prompts, explicitly compared the two raw-race hypotheses, clarified the unknown category and nonlinear age pattern, and separated the searched-sample selection effect from the effect of adding contraband.
+
+# Purpose
+
+In this challenge, we use logistic regression to study police stops in Massachusetts and understand how different factors relate to the probability of being arrested.
+
+<!-- include-rubric -->
+
+# Grading Rubric
+
+<!-- -------------------------------------------------- -->
+
+Unlike exercises, **challenges will be graded**. The following rubrics define how you will be graded, both on an individual and team basis.
+
+## Individual
+
+<!-- ------------------------- -->
+
+| Category | Needs Improvement | Satisfactory |
+|------------------|-----------------------------|-------------------------|
+| Effort | Some task **q**'s left unattempted | All task **q**'s attempted |
+| Observed | Did not document observations, or observations incorrect | Documented correct observations based on analysis |
+| Supported | Some observations not clearly supported by analysis | All observations clearly supported by analysis (table, graph, etc.) |
+| Assessed | Observations include claims not supported by the data, or reflect a level of certainty not warranted by the data | Observations are appropriately qualified by the quality & relevance of the data and (in)conclusiveness of the support |
+| Specified | Uses the phrase "more data are necessary" without clarification | Any statement that "more data are necessary" specifies which *specific* data are needed to answer what *specific* question |
+| Code Styled | Violations of the [style guide](https://style.tidyverse.org/) hinder readability | Code sufficiently close to the [style guide](https://style.tidyverse.org/) |
+
+## Submission
+
+<!-- ------------------------- -->
+
+Make sure to commit both the challenge report (`report.md` file) and supporting files (`report_files/` folder) when you are done! Then submit a link to Canvas. **Your Challenge submission is not complete without all files uploaded to GitHub.**
+
+# Background
+
+We will use data from the [Stanford Open Policing Project](https://openpolicing.stanford.edu/data/), specifically the Massachusetts State Police police stops dataset.
+
+```{r setup, message=FALSE}
 library(tidyverse)
 library(broom)
 
 theme_set(theme_minimal())
+
+options(scipen = 999)
+
+knitr::opts_chunk$set(
+  echo = TRUE,
+  fig.width = 9,
+  fig.height = 6
+)
+
+# clean category labels for comparisons
+
+clean_category <- function(x) {
+  x %>%
+    as.character() %>%
+    str_trim() %>%
+    str_to_lower() %>%
+    na_if("")
+}
+
+# summarize logistic regression coefficients and odds ratios
+
+odds_table <- function(model) {
+  tidy(model) %>%
+    mutate(
+      odds_ratio = exp(estimate),
+      lower = exp(estimate - qnorm(0.975) * std.error),
+      upper = exp(estimate + qnorm(0.975) * std.error)
+    )
+}
+
+# summarize the number of stops and observed outcomes
+
+outcome_summary <- function(data, group, outcome) {
+  data %>%
+    filter(
+      !is.na({{ group }}),
+      !is.na({{ outcome }})
+    ) %>%
+    group_by({{ group }}) %>%
+    summarize(
+      total = n(),
+      events = sum({{ outcome }}),
+      rate = mean({{ outcome }}),
+      .groups = "drop"
+    )
+}
 ```
 
 # Setup
 
-### __q1__ download and load the massachusetts state police records
+### **q1** Go to the [Stanford Open Policing Project](https://openpolicing.stanford.edu/data/) page and download the Massachusetts State Police records in `Rds` format. Move the data to your `data` folder and match the `filename` to load the data.
 
 ```{r q1-task}
 filename <- "data/yg821jf8611_ma_statewide_2020_04_01.rds"
@@ -28,9 +116,28 @@ filename <- "data/yg821jf8611_ma_statewide_2020_04_01.rds"
 df_data <- readRDS(filename)
 ```
 
+```{r q1-summary}
+tibble(
+  observations = nrow(df_data),
+  variables = ncol(df_data),
+  file_size_MB = file.info(filename)$size / 1024^2
+) %>%
+  knitr::kable(digits = 2)
+```
+
+**Observations:**
+
+- I downloaded the Massachusetts State Police dataset from the Stanford Open Policing Project.
+
+- The dataset contains `r format(nrow(df_data), big.mark = ",")` recorded police stops.
+
+- The original dataset contains `r ncol(df_data)` variables describing the stops and their outcomes.
+
+- I saved the dataset locally so that the analysis can be reproduced without downloading the data every time the report is knitted.
+
 # EDA
 
-### __q2__ do your first checks on the dataset. what are the basic facts about this dataset?
+### **q2** Do your "first checks" on the dataset. What are the basic facts about this dataset?
 
 ```{r q2-task}
 dim(df_data)
@@ -44,93 +151,347 @@ glimpse(df_data)
 summary(df_data)
 ```
 
+I examined the amount of missing information in each variable because different parts of the analysis may require different subsets of the original dataset.
+
 ```{r q2-missing}
-df_data %>%
-  summarise(across(everything(), ~sum(is.na(.)))) %>%
-  pivot_longer(everything(),
-               names_to = "variable",
-               values_to = "missing") %>%
+df_missing <-
+  df_data %>%
+  summarize(
+    across(
+      everything(),
+      ~ sum(is.na(.))
+    )
+  ) %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = "variable",
+    values_to = "missing"
+  ) %>%
+  mutate(
+    available = nrow(df_data) - missing,
+    missing_percentage = 100 * missing / nrow(df_data)
+  ) %>%
   arrange(desc(missing))
+
+df_missing %>%
+  knitr::kable(digits = 2)
 ```
 
-```{r q2-dates}
-df_data %>%
-  summarise(
-    first = min(date, na.rm = TRUE),
-    last = max(date, na.rm = TRUE)
+```{r q2-missing-plot}
+df_missing %>%
+  filter(missing > 0) %>%
+  ggplot(
+    mapping = aes(
+      x = reorder(variable, missing_percentage),
+      y = missing_percentage
+    )
+  ) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(
+    title = "Missing Information in Police Stop Records",
+    x = "Variable",
+    y = "Missing observations (%)"
   )
 ```
 
-**Observations**:
+```{r q2-dates}
+df_dates <-
+  df_data %>%
+  summarize(
+    first = min(date, na.rm = TRUE),
+    last = max(date, na.rm = TRUE)
+  )
 
-- the dataset contains `r format(nrow(df_data), big.mark = ",")` rows and `r ncol(df_data)` columns.
-- each row represents a recorded police stop rather than a unique person.
-- the dataset contains information about the person who was stopped, including their age, race and sex.
-- it also contains information about what happened during the stop, such as whether a search was conducted, whether contraband was found and whether an arrest was made.
-- some of the variables have missing values, which means that not all stops have complete information.
-- the data only includes people who were stopped by the police, so it does not represent the entire population of massachusetts.
+df_dates %>%
+  knitr::kable()
+```
 
-### __q3__ check the factor levels for subject_race and the raw race variable.
+I also examined the number of recorded arrests, searches, and contraband findings.
+
+```{r q2-outcomes}
+df_outcomes <-
+  df_data %>%
+  summarize(
+    across(
+      c(
+        arrest_made,
+        search_conducted,
+        contraband_found
+      ),
+      list(
+        available = ~ sum(!is.na(.)),
+        events = ~ sum(. == TRUE, na.rm = TRUE),
+        rate = ~ mean(., na.rm = TRUE)
+      ),
+      .names = "{.col}__{.fn}"
+    )
+  ) %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = c("outcome", ".value"),
+    names_sep = "__"
+  )
+
+df_outcomes %>%
+  mutate(
+    rate = scales::percent(rate, accuracy = 0.01)
+  ) %>%
+  knitr::kable()
+```
+
+```{r q2-age-summary}
+df_age_summary <-
+  df_data %>%
+  summarize(
+    available_ages = sum(!is.na(subject_age)),
+    minimum_age = min(subject_age, na.rm = TRUE),
+    maximum_age = max(subject_age, na.rm = TRUE),
+    mean_age = mean(subject_age, na.rm = TRUE),
+    median_age = median(subject_age, na.rm = TRUE),
+    standard_deviation = sd(subject_age, na.rm = TRUE)
+  )
+
+df_age_summary %>%
+  knitr::kable(digits = 2)
+```
+
+```{r q2-yearly-stops}
+df_yearly_stops <-
+  df_data %>%
+  filter(!is.na(date)) %>%
+  mutate(
+    year = format(date, "%Y")
+  ) %>%
+  count(
+    year,
+    name = "recorded_stops"
+  )
+
+df_yearly_stops %>%
+  knitr::kable()
+
+df_yearly_stops %>%
+  ggplot(
+    mapping = aes(
+      x = year,
+      y = recorded_stops
+    )
+  ) +
+  geom_col(fill = "steelblue") +
+  scale_y_continuous(
+    labels = scales::label_comma()
+  ) +
+  labs(
+    title = "Recorded Police Stops by Year",
+    x = "Year",
+    y = "Number of recorded stops"
+  )
+```
+
+**Observations:**
+
+- The dataset contains `r format(nrow(df_data), big.mark = ",")` rows and `r ncol(df_data)` columns.
+
+- The records cover the period from `r as.character(df_dates$first)` to `r as.character(df_dates$last)`.
+
+- Each row represents a recorded police stop rather than a unique person. The same person could potentially appear in multiple records.
+
+- The median recorded age is `r round(df_age_summary$median_age, 1)` years, while the mean recorded age is approximately `r round(df_age_summary$mean_age, 1)` years.
+
+- The dataset contains information about the person who was stopped, including their age, race, and sex.
+
+- It also contains information about what happened during the stop, such as whether a search was conducted, whether contraband was found, and whether an arrest was made.
+
+- Among stops with a known arrest outcome, the observed arrest rate is `r scales::percent(df_outcomes$rate[df_outcomes$outcome == "arrest_made"], accuracy = 0.01)`.
+
+- Among stops with a known search outcome, the observed search rate is `r scales::percent(df_outcomes$rate[df_outcomes$outcome == "search_conducted"], accuracy = 0.01)`.
+
+- Some variables have missing values. The missing-data table shows that the availability of information differs across variables.
+
+- I will use records with the information necessary for each analysis rather than removing every observation that has a missing value in any column.
+
+- The yearly stop counts describe the records included in this dataset. A change in the number of recorded stops does not necessarily mean that police behavior changed because the completeness of the data may also vary across years.
+
+- The dataset only includes people who were stopped by the police. It does not represent everyone driving in Massachusetts or the entire population of Massachusetts.
+
+The two columns `subject_race` and `raw_Race` could represent different people (the subject and the officer), or `raw_Race` could be the original, unprocessed version of `subject_race`. I compared the categories and their agreement within the same stop to distinguish these explanations.
+
+### **q3** Check the set of factor levels for `subject_race` and `raw_Race`. What do you note about overlap / difference between the two sets?
 
 ```{r q3-task}
-raw_name <- names(df_data)[
-  tolower(gsub("_", "", names(df_data))) %in%
-    c("rawrace", "raceraw")
-][1]
+normalized_names <-
+  names(df_data) %>%
+  str_to_lower() %>%
+  str_remove_all("[^a-z0-9]")
 
-race <- sort(unique(
-  na.omit(as.character(df_data$subject_race))
-))
+raw_candidates <-
+  names(df_data)[
+    normalized_names %in% c(
+      "rawrace",
+      "raceraw",
+      "rawsubjectrace",
+      "subjectraceraw"
+    )
+  ]
 
-raw <- sort(unique(
-  na.omit(as.character(df_data[[raw_name]]))
-))
+raw_name <- if (length(raw_candidates) > 0) {
+  raw_candidates[1]
+} else {
+  NA_character_
+}
+
+raw_name
+
+race <-
+  clean_category(df_data$subject_race) %>%
+  na.omit() %>%
+  unique() %>%
+  sort()
+
+raw <- if (!is.na(raw_name)) {
+  clean_category(df_data[[raw_name]]) %>%
+    na.omit() %>%
+    unique() %>%
+    sort()
+} else {
+  character(0)
+}
 
 race
+
 raw
 ```
 
 ```{r q3-compare}
-race <- tolower(trimws(race))
-raw <- tolower(trimws(raw))
-
 overlap <- intersect(race, raw)
 
 race_only <- setdiff(race, raw)
 
 raw_only <- setdiff(raw, race)
 
-overlap
-race_only
-raw_only
+tibble(
+  comparison = c(
+    "Subject race categories",
+    "Raw race categories",
+    "Categories in both",
+    "Subject race only",
+    "Raw race only"
+  ),
+  categories = c(
+    paste(race, collapse = ", "),
+    paste(raw, collapse = ", "),
+    paste(overlap, collapse = ", "),
+    paste(race_only, collapse = ", "),
+    paste(raw_only, collapse = ", ")
+  )
+) %>%
+  knitr::kable()
 ```
 
-**Observations**:
+```{r q3-category-counts}
+df_subject_race_counts <-
+  df_data %>%
+  transmute(
+    race = clean_category(subject_race)
+  ) %>%
+  count(race, sort = TRUE) %>%
+  mutate(
+    proportion = n / sum(n)
+  )
 
-- the unique values for subject race are `r paste(race, collapse = ", ")`.
-- the unique values for raw race are `r paste(raw, collapse = ", ")`.
-- the categories that appear in both variables are `r if(length(overlap) == 0) "none" else paste(overlap, collapse = ", ")`.
-- the categories that only appear in subject race are `r if(length(race_only) == 0) "none" else paste(race_only, collapse = ", ")`.
-- the categories that only appear in raw race are `r if(length(raw_only) == 0) "none" else paste(raw_only, collapse = ", ")`.
-- some of the differences could be due to how the original data was recorded and how the categories were later cleaned and organized.
+df_subject_race_counts %>%
+  mutate(
+    proportion = scales::percent(
+      proportion,
+      accuracy = 0.01
+    )
+  ) %>%
+  knitr::kable()
 
-### __q4__ check whether subject race and raw race match for a large fraction of cases.
+if (!is.na(raw_name)) {
+  df_raw_race_counts <-
+    df_data %>%
+    transmute(
+      raw_race = clean_category(.data[[raw_name]])
+    ) %>%
+    count(raw_race, sort = TRUE) %>%
+    mutate(
+      proportion = n / sum(n)
+    )
+
+  df_raw_race_counts %>%
+    mutate(
+      proportion = scales::percent(
+        proportion,
+        accuracy = 0.01
+      )
+    ) %>%
+    knitr::kable()
+}
+```
+
+**Observations:**
+
+- The unique nonmissing values for subject race are `r paste(race, collapse = ", ")`.
+
+- `r if (!is.na(raw_name)) paste("The raw race column is named", raw_name, "and contains the following categories:", paste(raw, collapse = ", ")) else "I could not identify a raw race column in this version of the dataset."`
+
+- The subject race variable has `r length(race)` observed nonmissing categories.
+
+- The identified raw race variable has `r length(raw)` observed nonmissing categories.
+
+- The categories that appear in both variables after standardizing capitalization and whitespace are `r if (length(overlap) == 0) "none" else paste(overlap, collapse = ", ")`.
+
+- The categories that only appear in subject race are `r if (length(race_only) == 0) "none" else paste(race_only, collapse = ", ")`.
+
+- The categories that only appear in raw race are `r if (length(raw_only) == 0) "none" else paste(raw_only, collapse = ", ")`.
+
+- Some of the differences could be due to how race was originally recorded and how the categories were later cleaned and organized.
+
+- Differences in the names of categories do not necessarily mean that the variables describe different people or different characteristics.
+
+- To understand the relationship between the variables, I need to compare their values within the same police stop records.
+
+### **q4** Check whether `subject_race` and `raw_Race` match for a large fraction of cases. Which of the two hypotheses above is most likely, based on your results?
 
 ```{r q4-task}
-check <- df_data %>%
-  transmute(
-    race = tolower(trimws(as.character(subject_race))),
-    raw = tolower(trimws(as.character(.data[[raw_name]])))
-  ) %>%
-  drop_na()
+check <- if (!is.na(raw_name)) {
+  df_data %>%
+    transmute(
+      race = clean_category(subject_race),
+      raw = clean_category(.data[[raw_name]])
+    ) %>%
+    drop_na()
+} else {
+  tibble(
+    race = character(),
+    raw = character()
+  )
+}
 
-match <- mean(check$race == check$raw)
+exact_match <- if (nrow(check) > 0) {
+  mean(check$race == check$raw)
+} else {
+  NA_real_
+}
 
-match
+tibble(
+  total_records = nrow(df_data),
+  comparable_records = nrow(check),
+  excluded_records = nrow(df_data) - nrow(check),
+  exact_matching_fraction = exact_match
+) %>%
+  knitr::kable(digits = 4)
 ```
 
+The direct comparison only identifies categories with matching labels after removing differences in capitalization and whitespace.
+
+To investigate whether the categories correspond even when they have different labels, I calculated how frequently each raw race category maps to each cleaned subject race category.
+
 ```{r q4-table}
-race_match <- check %>%
+race_match <-
+  check %>%
   count(raw, race) %>%
   group_by(raw) %>%
   mutate(
@@ -139,445 +500,1811 @@ race_match <- check %>%
   arrange(raw, desc(fraction)) %>%
   ungroup()
 
-race_match
+race_match %>%
+  knitr::kable(digits = 4)
 ```
 
 ```{r q4-mapping}
-mapping <- race_match %>%
+mapping <-
+  race_match %>%
   group_by(raw) %>%
-  slice_max(n, n = 1, with_ties = FALSE) %>%
+  slice_max(
+    n,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
   ungroup()
 
-mapped_match <- sum(mapping$n) / nrow(check)
+mapped_match <- if (nrow(check) > 0) {
+  sum(mapping$n) / nrow(check)
+} else {
+  NA_real_
+}
 
-mapping
+mapping %>%
+  knitr::kable(digits = 4)
 
-mapped_match
+tibble(
+  direct_label_agreement = exact_match,
+  most_common_mapping_agreement = mapped_match
+) %>%
+  knitr::kable(digits = 4)
 ```
 
-**Observations**:
+```{r q4-heatmap, fig.width=10, fig.height=8}
+if (nrow(race_match) > 0) {
+  race_match %>%
+    ggplot(
+      mapping = aes(
+        x = race,
+        y = raw,
+        fill = fraction
+      )
+    ) +
+    geom_tile(color = "white") +
+    scale_fill_gradient(
+      low = "white",
+      high = "steelblue",
+      labels = scales::label_percent()
+    ) +
+    labs(
+      title = "Relationship Between Raw and Cleaned Race Categories",
+      x = "Subject race",
+      y = "Raw race",
+      fill = "Fraction of raw category"
+    ) +
+    theme(
+      axis.text.x = element_text(
+        angle = 30,
+        hjust = 1
+      )
+    )
+}
+```
 
-- around `r round(match * 100, 2)` percent of the records with both values available have exactly matching race categories.
-- when i account for differences in how the categories are named, around `r round(mapped_match * 100, 2)` percent of the records follow the most common mapping between the two variables.
-- `r if(mapped_match > 0.9) "the strong relationship between the two variables suggests that raw race is more likely to be an unprocessed version of subject race." else "the relationship between the two variables is not strong enough for me to confidently distinguish between the two possibilities using this comparison alone."`
-- the comparison gives us some evidence about what the variable represents, but the original documentation would be needed to confirm this.
+**Observations:**
 
-## Vis
+- There are `r format(nrow(check), big.mark = ",")` records where both race variables are available for comparison.
 
-### __q5__ compare the arrest rate across different subject variables.
+- The fraction of comparable records in which the category labels match is `r scales::percent(exact_match, accuracy = 0.01)`.
 
-#### arrest rate by age
+- The fraction of comparable records that follow the most common mapping between raw and cleaned categories is `r scales::percent(mapped_match, accuracy = 0.01)`.
+
+- `r if (is.na(mapped_match)) "A comparison could not be completed because the raw race variable was unavailable." else if (mapped_match > 0.9) "The strong relationship between the categories suggests that raw race may be an unprocessed version of subject race." else "The relationship between the categories is not strong enough to confidently determine how the variables are related using this comparison alone."`
+
+- A difference between direct label agreement and mapping agreement could indicate that the data cleaning process changed category names or combined multiple original categories.
+
+- The mapping was constructed using the same observations on which it was evaluated. The resulting agreement is therefore descriptive rather than an independently validated measure.
+
+- The unprocessed-subject-race explanation is much more plausible than the officer-race explanation: `r scales::percent(mapped_match, accuracy = 0.01)` of the `r format(nrow(check), big.mark = ",")` comparable records follow a consistent category mapping. The documentation would be needed to confirm the original coding process.
+
+- This comparison provides evidence about how the variables are related, but the original data documentation would be needed to confirm exactly how the raw categories were converted into the standardized categories.
+
+## Visualization
+
+### **q5** Compare the *arrest rate*---the fraction of total cases in which the subject was arrested---across different factors. Create as many visuals (or tables) as you need, but make sure to check the trends across all of the `subject` variables. Answer the questions under *observations* below.
+
+For this question, I calculated arrest rates by dividing the number of recorded arrests by the number of stops with known arrest outcomes in each group.
+
+I did not compare the total number of arrests alone because different groups have different numbers of recorded stops.
+
+```{r q5-prepare}
+df_subject <-
+  df_data %>%
+  transmute(
+    subject_age = subject_age,
+    subject_race = clean_category(subject_race),
+    subject_sex = clean_category(subject_sex),
+    arrest_made = arrest_made,
+    search_conducted = search_conducted,
+    contraband_found = contraband_found
+  )
+```
+
+#### Arrest rate by age
 
 ```{r q5-age}
-age <- df_data %>%
+age <-
+  df_subject %>%
   filter(
-    !is.na(subject_age),
+    is.finite(subject_age),
+    subject_age >= 0,
     !is.na(arrest_made)
   ) %>%
   mutate(
     group = cut(
       subject_age,
-      breaks = c(-Inf, 18, 25, 35, 45, 55, 65, Inf),
-      labels = c("under 18", "18-24", "25-34",
-                 "35-44", "45-54", "55-64", "65+"),
+      breaks = c(
+        -Inf, 18, 25, 35, 45, 55, 65, Inf
+      ),
+      labels = c(
+        "under 18",
+        "18-24",
+        "25-34",
+        "35-44",
+        "45-54",
+        "55-64",
+        "65+"
+      ),
       right = FALSE
     )
   ) %>%
   group_by(group) %>%
-  summarise(
+  summarize(
     total = n(),
     arrests = sum(arrest_made),
     arrest_rate = mean(arrest_made),
     .groups = "drop"
   )
 
-age
+age %>%
+  mutate(
+    arrest_rate = scales::percent(
+      arrest_rate,
+      accuracy = 0.01
+    )
+  ) %>%
+  knitr::kable()
 ```
 
 ```{r q5-age-plot}
-ggplot(age, aes(x = group, y = arrest_rate)) +
-  geom_col(fill = "#4285B4") +
-  scale_y_continuous(labels = scales::percent) +
+age %>%
+  ggplot(
+    mapping = aes(
+      x = group,
+      y = arrest_rate
+    )
+  ) +
+  geom_col(fill = "steelblue") +
+  geom_text(
+    aes(
+      label = scales::percent(
+        arrest_rate,
+        accuracy = 0.01
+      )
+    ),
+    vjust = -0.5,
+    size = 3.5
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    expand = expansion(mult = c(0, 0.15))
+  ) +
   labs(
-    title = "arrest rate by age",
-    x = "age group",
-    y = "arrest rate"
+    title = "Arrest Rate by Age",
+    x = "Age group",
+    y = "Arrest rate"
   )
 ```
 
-#### arrest rate by sex
+I also examined the age relationship without combining ages into broad groups.
 
-```{r q5-sex}
-sex <- df_data %>%
+```{r q5-individual-age}
+df_individual_age <-
+  df_subject %>%
   filter(
-    !is.na(subject_sex),
+    is.finite(subject_age),
+    subject_age >= 0,
     !is.na(arrest_made)
   ) %>%
-  group_by(subject_sex) %>%
-  summarise(
-    total = n(),
-    arrests = sum(arrest_made),
+  group_by(subject_age) %>%
+  summarize(
+    stops = n(),
     arrest_rate = mean(arrest_made),
     .groups = "drop"
   )
+```
 
-sex
+```{r q5-individual-age-plot}
+df_individual_age %>%
+  filter(stops >= 100) %>%
+  ggplot(
+    mapping = aes(
+      x = subject_age,
+      y = arrest_rate
+    )
+  ) +
+  geom_line(color = "steelblue") +
+  geom_point(
+    mapping = aes(size = stops),
+    color = "steelblue",
+    alpha = 0.6
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent()
+  ) +
+  labs(
+    title = "Arrest Rate by Recorded Age",
+    x = "Age",
+    y = "Arrest rate",
+    size = "Recorded stops"
+  )
+```
+
+For the individual-age visualization, I only displayed ages with at least 100 recorded stops to avoid emphasizing rates calculated from very small groups. The age-group analysis above retains all nonnegative finite ages with known arrest outcomes.
+
+#### Arrest rate by sex
+
+```{r q5-sex}
+sex <-
+  outcome_summary(
+    df_subject,
+    subject_sex,
+    arrest_made
+  ) %>%
+  rename(
+    arrests = events,
+    arrest_rate = rate
+  )
+
+sex %>%
+  mutate(
+    arrest_rate = scales::percent(
+      arrest_rate,
+      accuracy = 0.01
+    )
+  ) %>%
+  knitr::kable()
 ```
 
 ```{r q5-sex-plot}
-ggplot(sex, aes(x = subject_sex, y = arrest_rate)) +
-  geom_col(fill = "#4285B4") +
-  scale_y_continuous(labels = scales::percent) +
+sex %>%
+  ggplot(
+    mapping = aes(
+      x = subject_sex,
+      y = arrest_rate
+    )
+  ) +
+  geom_col(fill = "steelblue") +
+  geom_text(
+    aes(
+      label = scales::percent(
+        arrest_rate,
+        accuracy = 0.01
+      )
+    ),
+    vjust = -0.5
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    expand = expansion(mult = c(0, 0.15))
+  ) +
   labs(
-    title = "arrest rate by sex",
-    x = "sex",
-    y = "arrest rate"
+    title = "Arrest Rate by Sex",
+    x = "Recorded subject sex",
+    y = "Arrest rate"
   )
 ```
 
-#### arrest rate by race
+#### Arrest rate by race
 
 ```{r q5-race}
-race_rates <- df_data %>%
-  filter(
-    !is.na(subject_race),
-    !is.na(arrest_made)
+race_rates <-
+  outcome_summary(
+    df_subject,
+    subject_race,
+    arrest_made
   ) %>%
-  group_by(subject_race) %>%
-  summarise(
-    total = n(),
-    arrests = sum(arrest_made),
-    arrest_rate = mean(arrest_made),
-    .groups = "drop"
+  rename(
+    arrests = events,
+    arrest_rate = rate
   ) %>%
   arrange(desc(arrest_rate))
 
-race_rates
+race_rates %>%
+  mutate(
+    arrest_rate = scales::percent(
+      arrest_rate,
+      accuracy = 0.01
+    )
+  ) %>%
+  knitr::kable()
 ```
 
 ```{r q5-race-plot}
-ggplot(race_rates,
-       aes(x = reorder(subject_race, arrest_rate),
-           y = arrest_rate)) +
-  geom_col(fill = "#4285B4") +
+race_rates %>%
+  ggplot(
+    mapping = aes(
+      x = reorder(subject_race, arrest_rate),
+      y = arrest_rate
+    )
+  ) +
+  geom_col(fill = "steelblue") +
+  geom_text(
+    aes(
+      label = scales::percent(
+        arrest_rate,
+        accuracy = 0.01
+      )
+    ),
+    hjust = -0.15,
+    size = 3.5
+  ) +
   coord_flip() +
-  scale_y_continuous(labels = scales::percent) +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    expand = expansion(mult = c(0, 0.2))
+  ) +
   labs(
-    title = "arrest rate by race",
-    x = "race",
-    y = "arrest rate"
+    title = "Arrest Rate by Race",
+    x = "Recorded subject race",
+    y = "Arrest rate"
   )
 ```
 
-**Observations**:
+```{r q5-group-comparison}
+df_rate_comparison <-
+  bind_rows(
+    age %>%
+      transmute(
+        variable = "Age",
+        group = as.character(group),
+        total,
+        arrest_rate
+      ),
+    sex %>%
+      transmute(
+        variable = "Sex",
+        group = subject_sex,
+        total,
+        arrest_rate
+      ),
+    race_rates %>%
+      transmute(
+        variable = "Race",
+        group = subject_race,
+        total,
+        arrest_rate
+      )
+  ) %>%
+  group_by(variable) %>%
+  summarize(
+    highest_group = group[which.max(arrest_rate)],
+    highest_rate = max(arrest_rate),
+    lowest_group = group[which.min(arrest_rate)],
+    lowest_rate = min(arrest_rate),
+    difference_percentage_points =
+      100 * (highest_rate - lowest_rate),
+    .groups = "drop"
+  )
 
-- how does arrest rate tend to vary with subject age?
-  - arrest rates vary across the different age groups. people in the `r age$group[which.max(age$arrest_rate)]` age group have the highest arrest rate at around `r round(max(age$arrest_rate) * 100, 2)` percent, while people in the `r age$group[which.min(age$arrest_rate)]` age group have the lowest arrest rate at around `r round(min(age$arrest_rate) * 100, 2)` percent. this suggests that age may be related to whether a person is arrested during a stop.
+df_rate_comparison %>%
+  mutate(
+    highest_rate = scales::percent(
+      highest_rate,
+      accuracy = 0.01
+    ),
+    lowest_rate = scales::percent(
+      lowest_rate,
+      accuracy = 0.01
+    )
+  ) %>%
+  knitr::kable(digits = 2)
+```
 
-- how does arrest rate tend to vary with subject sex?
-  - `r as.character(sex$subject_sex[which.max(sex$arrest_rate)])` subjects have the highest arrest rate at around `r round(max(sex$arrest_rate) * 100, 2)` percent, compared to `r round(min(sex$arrest_rate) * 100, 2)` percent for `r as.character(sex$subject_sex[which.min(sex$arrest_rate)])` subjects.
+**Observations:**
 
-- how does arrest rate tend to vary with subject race?
-  - arrest rates are different across the racial groups. `r as.character(race_rates$subject_race[which.max(race_rates$arrest_rate)])` subjects have the highest observed arrest rate, while `r as.character(race_rates$subject_race[which.min(race_rates$arrest_rate)])` subjects have the lowest observed arrest rate.
-  - these differences do not necessarily mean that race itself causes someone to be more or less likely to be arrested. there could be other factors involved that we have not accounted for yet.
-  - some groups also have fewer observations than others, which could make their arrest rates less reliable.
+- How does arrest rate tend to vary with subject age?
+
+  - Arrest rates vary across the different age groups.
+
+  - The highest observed arrest rate is among people in the `r as.character(age$group[which.max(age$arrest_rate)])` age group, at approximately `r scales::percent(max(age$arrest_rate), accuracy = 0.01)`.
+
+  - The lowest observed arrest rate is among people in the `r as.character(age$group[which.min(age$arrest_rate)])` age group, at approximately `r scales::percent(min(age$arrest_rate), accuracy = 0.01)`.
+
+  - The difference between the highest and lowest age-group arrest rates is approximately `r round(100 * (max(age$arrest_rate) - min(age$arrest_rate)), 2)` percentage points.
+
+  - This suggests that age is associated with arrest outcomes among recorded police stops.
+
+  - The individual-age visualization also helps us examine whether the relationship is approximately linear or whether it changes across different ages.
+
+  - The grouped arrest rate rises from the youngest groups to its peak at ages 25–34, then declines in the older groups. This suggests that a single linear age term on the log-odds scale may not fully capture the observed age pattern.
+
+- How does arrest rate tend to vary with subject sex?
+
+  - The highest observed arrest rate is among subjects recorded as `r sex$subject_sex[which.max(sex$arrest_rate)]`, at approximately `r scales::percent(max(sex$arrest_rate), accuracy = 0.01)`.
+
+  - The lowest observed arrest rate is among subjects recorded as `r sex$subject_sex[which.min(sex$arrest_rate)]`, at approximately `r scales::percent(min(sex$arrest_rate), accuracy = 0.01)`.
+
+  - The difference between these rates is approximately `r round(100 * (max(sex$arrest_rate) - min(sex$arrest_rate)), 2)` percentage points.
+
+  - These are unadjusted rates. Differences in age, stop circumstances, and other factors could contribute to the observed relationship.
+
+- How does arrest rate tend to vary with subject race?
+
+  - Arrest rates differ across the recorded racial groups.
+
+  - The highest observed arrest rate is among `r race_rates$subject_race[which.max(race_rates$arrest_rate)]` subjects, at approximately `r scales::percent(max(race_rates$arrest_rate), accuracy = 0.01)`.
+
+  - The lowest observed arrest rate is among `r race_rates$subject_race[which.min(race_rates$arrest_rate)]` subjects, at approximately `r scales::percent(min(race_rates$arrest_rate), accuracy = 0.01)`.
+
+  - Some groups have fewer recorded stops than others. Rates calculated from smaller groups can be more sensitive to individual observations.
+
+  - The `unknown` category maps to the raw label "None - for no operator present citations only." It should not be treated as an ordinary demographic group. Among the other categories, the Asian/Pacific Islander group has the lowest observed arrest rate in this dataset.
+
+  - These differences do not establish that race itself causes differences in arrest outcomes.
+
+  - I will use logistic regression in the following questions to examine the associations after accounting for age and sex.
 
 # Modeling
 
-### __q6__ run the following code and interpret the regression coefficients.
+### **q6** Run the following code and interpret the regression coefficients. Answer the questions under *observations* below.
+
+The response variable in this model is whether an arrest was made. Since the response has two possible outcomes, arrest or no arrest, logistic regression is appropriate.
+
+The model estimates the log odds of arrest as a linear function of age, race, and sex.
+
+$$
+\log\left(\frac{p}{1-p}\right)
+=
+\beta_0 +
+\beta_1 Age +
+\beta_2 Race +
+\beta_3 Sex
+$$
+
+Here, race and sex are represented using indicator variables for their respective categories.
+
+I restricted the analysis to the three racial categories specified in the assignment: white, black, and Hispanic.
+
+```{r q6-data}
+df_model <-
+  df_subject %>%
+  filter(
+    subject_race %in% c(
+      "white",
+      "black",
+      "hispanic"
+    ),
+    is.finite(subject_age),
+    subject_age >= 0,
+    !is.na(subject_sex),
+    !is.na(arrest_made)
+  ) %>%
+  mutate(
+    subject_race = factor(subject_race),
+    subject_sex = factor(subject_sex)
+  )
+
+tibble(
+  original_observations = nrow(df_data),
+  model_observations = nrow(df_model),
+  excluded_observations =
+    nrow(df_data) - nrow(df_model)
+) %>%
+  knitr::kable()
+```
+
+Since the dataset contains millions of records, I grouped observations with identical predictor values before fitting the model.
+
+For each combination of age, race, and sex, I retained the number of arrests and the total number of stops.
+
+This is a grouped binomial logistic regression. It provides the same coefficient estimates and model-based standard errors as fitting the equivalent individual-stop logistic regression, while requiring less memory.
+
+```{r q6-grouped-data}
+df_model_counts <-
+  df_model %>%
+  group_by(
+    subject_age,
+    subject_race,
+    subject_sex
+  ) %>%
+  summarize(
+    total = n(),
+    arrests = sum(arrest_made),
+    non_arrests = total - arrests,
+    .groups = "drop"
+  )
+
+tibble(
+  individual_records = nrow(df_model),
+  grouped_records = nrow(df_model_counts),
+  represented_stops = sum(df_model_counts$total),
+  represented_arrests = sum(df_model_counts$arrests)
+) %>%
+  knitr::kable()
+```
 
 ```{r q6-task}
 fit_q6 <-
   glm(
-    formula = arrest_made ~ subject_age + subject_race + subject_sex,
-    data = df_data %>%
-      filter(
-        !is.na(arrest_made),
-        subject_race %in% c("white", "black", "hispanic")
-      ),
-    family = "binomial"
+    formula =
+      cbind(arrests, non_arrests) ~
+      subject_age + subject_race + subject_sex,
+    data = df_model_counts,
+    family = binomial()
   )
 
-fit_q6 %>% tidy()
+summary(fit_q6)
 ```
 
 ```{r q6-levels}
 fit_q6$xlevels
 
-fit_q6 %>%
-  tidy() %>%
-  mutate(odds_ratio = exp(estimate))
+df_q6_odds <- odds_table(fit_q6)
+
+df_q6_odds %>%
+  knitr::kable(digits = 5)
 ```
 
-**Observations**:
+```{r q6-model-summary}
+tibble(
+  represented_stops = sum(df_model_counts$total),
+  grouped_observations = nobs(fit_q6),
+  model_converged = fit_q6$converged,
+  predictor_variables = length(attr(terms(fit_q6), "term.labels")),
+    nonintercept_coefficients = length(coef(fit_q6)) - 1
+) %>%
+  knitr::kable()
+```
 
-- which subject race levels are included in fitting the model?
-  - the model includes white, black and hispanic subjects.
-
-- which subject race levels have terms in the model?
-  - `r paste(fit_q6$xlevels$subject_race[-1], collapse = " and ")` have their own terms in the model.
-  - `r fit_q6$xlevels$subject_race[1]` is used as the reference level, which is why it does not have its own coefficient.
-
-- the model uses the reference group as a starting point for comparing the other groups.
-- a positive coefficient means that the estimated odds of arrest are higher than those of the reference group, while a negative coefficient means that the estimated odds are lower, assuming the other variables stay the same.
-- the coefficients represent changes in log odds rather than direct changes in probability.
-
-### __q7__ refit the logistic regression using white as the reference level for subject race.
-
-```{r q7-task}
-data <- df_data %>%
-  filter(
-    !is.na(arrest_made),
-    subject_race %in% c("white", "black", "hispanic")
-  ) %>%
-  mutate(
-    subject_race = fct_relevel(as.factor(subject_race), "white")
-  )
-
-fit_q7 <- glm(
-  arrest_made ~ subject_age + subject_race + subject_sex,
-  data = data,
-  family = "binomial"
+```{r q6-age-effect}
+age_coefficient <- unname(
+  coef(fit_q6)["subject_age"]
 )
 
-fit_q7 %>% tidy()
+df_age_effect <-
+  tibble(
+    age_difference = c(1, 5, 10, 20),
+    odds_ratio = exp(
+      age_coefficient * age_difference
+    )
+  ) %>%
+  mutate(
+    percentage_change_in_odds =
+      100 * (odds_ratio - 1)
+  )
+
+df_age_effect %>%
+  knitr::kable(digits = 4)
+```
+
+```{r q6-odds-plot}
+df_q6_odds %>%
+  filter(term != "(Intercept)") %>%
+  ggplot(
+    mapping = aes(
+      x = reorder(term, odds_ratio),
+      y = odds_ratio
+    )
+  ) +
+  geom_hline(
+    yintercept = 1,
+    linetype = "dashed",
+    color = "gray50"
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = lower,
+      ymax = upper
+    ),
+    width = 0.15,
+    color = "steelblue"
+  ) +
+  geom_point(
+    size = 3,
+    color = "steelblue"
+  ) +
+  coord_flip() +
+  labs(
+    title = "Estimated Odds Ratios for Arrest",
+    x = "Model predictor",
+    y = "Odds ratio with 95% confidence interval"
+  )
+```
+
+**Observations:**
+
+- Which subject race levels are included in fitting the model?
+
+  - The model includes the following racial categories: `r paste(fit_q6$xlevels$subject_race, collapse = ", ")`.
+
+  - The model represents `r format(sum(df_model_counts$total), big.mark = ",")` individual police stop records.
+
+- Which subject race levels have terms in the model?
+
+  - The racial categories `r paste(fit_q6$xlevels$subject_race[-1], collapse = " and ")` have their own regression coefficients.
+
+  - The category `r fit_q6$xlevels$subject_race[1]` is used as the reference level.
+
+  - The reference category does not have a separate race coefficient because the coefficients for the other groups are measured relative to it.
+
+  - The reference level for subject sex is `r fit_q6$xlevels$subject_sex[1]`.
+
+- How should we interpret the regression coefficients?
+
+  - The estimated coefficient for age is `r round(age_coefficient, 5)`.
+
+  - A one-year increase in age is associated with an estimated odds ratio of `r round(exp(age_coefficient), 4)` while holding race and sex constant.
+
+  - A ten-year increase in age is associated with an estimated odds ratio of `r round(exp(10 * age_coefficient), 4)`.
+
+  - `r if (age_coefficient < 0) "The model therefore estimates lower arrest odds for older subjects, holding race and sex constant." else if (age_coefficient > 0) "The model therefore estimates higher arrest odds for older subjects, holding race and sex constant." else "The estimated age coefficient does not indicate a change in arrest odds."`
+
+  - Positive coefficients indicate higher estimated odds, while negative coefficients indicate lower estimated odds relative to the relevant reference category or predictor value.
+
+  - The coefficients represent changes in log odds rather than direct changes in probability.
+
+  - Exponentiating a coefficient converts it into an odds ratio, which is often easier to interpret.
+
+  - An odds ratio of two means that the estimated odds are twice as large. It does not necessarily mean that the probability is twice as large.
+
+  - The model assumes that the age relationship is linear on the log-odds scale and that the estimated associations do not vary across interactions between age, race, and sex.
+
+  - The model-based confidence intervals assume independent observations. Repeated stops involving the same individuals or officers could violate this assumption.
+
+### **q7** Re-fit the logistic regression from q6 setting `"white"` as the reference level for `subject_race`. Interpret the model terms and answer the questions below.
+
+```{r q7-task}
+df_model_white <-
+  df_model_counts %>%
+  mutate(
+    subject_race = fct_relevel(
+      subject_race,
+      "white"
+    )
+  )
+
+fit_q7 <-
+  glm(
+    formula =
+      cbind(arrests, non_arrests) ~
+      subject_age + subject_race + subject_sex,
+    data = df_model_white,
+    family = binomial()
+  )
+
+odds_table(fit_q7) %>%
+  knitr::kable(digits = 5)
 ```
 
 ```{r q7-compare}
-race_fit <- fit_q7 %>%
-  tidy() %>%
-  filter(str_detect(term, "^subject_race")) %>%
-  mutate(
-    race = str_remove(term, "^subject_race"),
-    odds_ratio = exp(estimate)
+race_fit <-
+  odds_table(fit_q7) %>%
+  filter(
+    str_detect(term, "^subject_race")
   ) %>%
-  select(race, estimate, odds_ratio) %>%
+  transmute(
+    race = str_remove(
+      term,
+      "^subject_race"
+    ),
+    estimate,
+    odds_ratio,
+    lower,
+    upper
+  ) %>%
   bind_rows(
     tibble(
       race = "white",
       estimate = 0,
-      odds_ratio = 1
+      odds_ratio = 1,
+      lower = 1,
+      upper = 1
     )
   ) %>%
   arrange(desc(estimate))
 
-race_fit
+race_fit %>%
+  knitr::kable(digits = 4)
 ```
 
-**Observations**:
+```{r q7-odds-plot}
+race_fit %>%
+  ggplot(
+    mapping = aes(
+      x = reorder(race, odds_ratio),
+      y = odds_ratio
+    )
+  ) +
+  geom_hline(
+    yintercept = 1,
+    linetype = "dashed",
+    color = "gray50"
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = lower,
+      ymax = upper
+    ),
+    width = 0.15,
+    color = "steelblue"
+  ) +
+  geom_point(
+    color = "steelblue",
+    size = 3
+  ) +
+  coord_flip() +
+  labs(
+    title = "Arrest Odds Relative to White Subjects",
+    x = "Recorded race",
+    y = "Adjusted odds ratio"
+  )
+```
 
-- which subject race level has the highest probability of being arrested? which has the lowest probability?
-  - according to the model, `r race_fit$race[which.max(race_fit$estimate)]` subjects have the highest estimated probability of being arrested, while `r race_fit$race[which.min(race_fit$estimate)]` subjects have the lowest estimated probability when comparing people of the same age and sex.
-  - changing the reference level to white makes it easier to compare the other two groups directly to white subjects.
-  - changing the reference level does not change the actual predictions of the model.
+Changing the reference category should change the interpretation of the coefficients without changing the fitted probabilities.
 
-- what could explain this difference in probabilities of arrest across race?
-  - different groups may be stopped for different reasons.
-  - there may be differences in where and when police stops occur.
-  - some groups may be searched more often than others, which could affect how often contraband is found.
-  - police officers may make different decisions about whether to arrest someone under similar circumstances.
-  - racial bias could also play a role in these differences.
-  - there may be other factors that are not recorded in the dataset.
+```{r q7-reference-check}
+df_reference_check <-
+  tibble(
+    original_prediction = predict(
+      fit_q6,
+      newdata = df_model_counts,
+      type = "response"
+    ),
+    new_reference_prediction = predict(
+      fit_q7,
+      newdata = df_model_counts,
+      type = "response"
+    )
+  ) %>%
+  summarize(
+    maximum_absolute_difference = max(
+      abs(
+        original_prediction -
+          new_reference_prediction
+      )
+    )
+  )
 
-- do any of the columns relate to the potential explanations listed above?
-  - yes, the search_conducted and contraband_found variables could help us understand whether differences in searches and the discovery of contraband are related to differences in arrest rates.
-  - information about the location, time and reason for the stop, where available, could also help us understand the circumstances surrounding each arrest.
+df_reference_check %>%
+  knitr::kable(digits = 12)
+```
+
+To understand the difference between odds and probabilities, I also calculated predicted arrest probabilities for subjects with the same age and sex.
+
+I used the median age of the model observations as a representative age.
+
+```{r q7-predicted-probabilities}
+reference_age <- median(df_model$subject_age)
+
+df_probability <-
+  expand_grid(
+    subject_age = reference_age,
+    subject_race =
+      fit_q7$xlevels$subject_race,
+    subject_sex =
+      fit_q7$xlevels$subject_sex
+  ) %>%
+  mutate(
+    predicted_probability = predict(
+      fit_q7,
+      newdata = pick(
+        subject_age,
+        subject_race,
+        subject_sex
+      ),
+      type = "response"
+    )
+  )
+
+df_probability %>%
+  mutate(
+    predicted_probability = scales::percent(
+      predicted_probability,
+      accuracy = 0.01
+    )
+  ) %>%
+  knitr::kable()
+```
+
+```{r q7-probability-plot}
+df_probability %>%
+  ggplot(
+    mapping = aes(
+      x = subject_race,
+      y = predicted_probability,
+      fill = subject_sex
+    )
+  ) +
+  geom_col(
+    position = position_dodge(width = 0.8)
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent()
+  ) +
+  labs(
+    title = paste(
+      "Predicted Arrest Probability at Age",
+      reference_age
+    ),
+    x = "Recorded race",
+    y = "Predicted probability of arrest",
+    fill = "Recorded sex"
+  )
+```
+
+I also calculated the predicted probabilities across the middle 90% of observed ages to avoid extrapolating to ages that are poorly represented in the data.
+
+```{r q7-age-probabilities}
+age_limits <-
+  quantile(
+    df_model$subject_age,
+    probs = c(0.05, 0.95),
+    na.rm = TRUE
+  )
+
+df_age_predictions <-
+  expand_grid(
+    subject_age = seq(
+      floor(age_limits[1]),
+      ceiling(age_limits[2]),
+      by = 1
+    ),
+    subject_race =
+      fit_q7$xlevels$subject_race,
+    subject_sex =
+      fit_q7$xlevels$subject_sex
+  )
+
+df_age_predictions$probability <-
+  predict(
+    fit_q7,
+    newdata = df_age_predictions,
+    type = "response"
+  )
+```
+
+```{r q7-age-probability-plot}
+df_age_predictions %>%
+  ggplot(
+    mapping = aes(
+      x = subject_age,
+      y = probability,
+      color = subject_race
+    )
+  ) +
+  geom_line(linewidth = 1) +
+  facet_wrap(~ subject_sex) +
+  scale_y_continuous(
+    labels = scales::label_percent()
+  ) +
+  labs(
+    title = "Predicted Arrest Probability Across Ages",
+    x = "Age",
+    y = "Predicted probability of arrest",
+    color = "Recorded race"
+  )
+```
+
+**Observations:**
+
+- Which subject race level has the highest probability of being arrested? Which has the lowest probability?
+
+  - According to the model, `r race_fit$race[which.max(race_fit$estimate)]` subjects have the highest estimated probability of arrest when comparing subjects of the same age and sex.
+
+  - The lowest estimated probability is for `r race_fit$race[which.min(race_fit$estimate)]` subjects under the same comparison.
+
+  - The estimated arrest odds for black subjects are `r round(race_fit$odds_ratio[race_fit$race == "black"], 3)` times those of white subjects of the same age and sex.
+
+  - The estimated arrest odds for Hispanic subjects are `r round(race_fit$odds_ratio[race_fit$race == "hispanic"], 3)` times those of white subjects of the same age and sex.
+
+  - The predicted probability table gives examples of what these differences mean in terms of probability rather than odds.
+
+  - Changing the reference level to white makes it easier to compare the other two groups directly with white subjects.
+
+  - The maximum absolute difference between the predictions before and after changing the reference category is `r format(df_reference_check$maximum_absolute_difference, digits = 4, scientific = TRUE)`.
+
+  - This shows that changing the reference category changes how the coefficients are expressed rather than changing the underlying fitted model.
+
+- What could explain this difference in probabilities of arrest across race?
+
+  - Different groups may be stopped for different reasons.
+
+  - There may be differences in where and when police stops occur.
+
+  - Some groups may be searched more often than others, which could affect how often contraband is found.
+
+  - Police officers may make different decisions about whether to arrest someone under similar circumstances.
+
+  - Racial bias could also contribute to these differences.
+
+  - There may be additional factors that are not recorded in the dataset.
+
+  - The regression model identifies differences in recorded arrest outcomes after accounting for age and sex, but it does not establish which explanation is responsible for those differences.
+
+- Do any of the columns relate to the potential explanations listed above?
+
+  - Yes. The `search_conducted` and `contraband_found` variables could help us investigate whether differences in searches and recorded contraband discoveries are associated with arrest outcomes.
+
+  - Information about the reason, location, and timing of stops could also help us examine the circumstances surrounding arrests.
 
 ```{r q7-columns}
 names(df_data)
+
+potential_variables <-
+  names(df_data)[
+    str_detect(
+      names(df_data),
+      regex(
+        "search|contraband|reason|violation|location|county|officer|date|time",
+        ignore_case = TRUE
+      )
+    )
+  ]
+
+tibble(
+  available_variable = potential_variables
+) %>%
+  knitr::kable()
 ```
 
-### __q8__ refit the model using a factor indicating the presence of contraband.
+### **q8** Re-fit the model using a factor indicating the presence of contraband in the subject's vehicle. Answer the questions under *observations* below.
 
-```{r q8-task}
-data8 <- data %>%
-  drop_na(
+For this question, I wanted to examine how the estimated relationship between race and arrest changes when the model includes information about whether contraband was found.
+
+An important consideration is that contraband information may not be available for every police stop.
+
+I therefore used the same set of observations for both the model with contraband and the model without contraband. This makes it possible to compare the coefficients without introducing differences caused by using different observations.
+
+```{r q8-data}
+data8 <-
+  df_model %>%
+  filter(
+    !is.na(contraband_found)
+  ) %>%
+  mutate(
+    subject_race = fct_relevel(
+      subject_race,
+      "white"
+    ),
+    contraband_found = factor(
+      contraband_found,
+      levels = c(FALSE, TRUE)
+    )
+  ) %>%
+  droplevels()
+
+df_q8_sample <-
+  tibble(
+    q7_observations = nrow(df_model),
+    q8_observations = nrow(data8),
+    excluded_observations =
+      nrow(df_model) - nrow(data8),
+    retained_fraction =
+      nrow(data8) / nrow(df_model)
+  )
+
+df_q8_sample %>%
+  knitr::kable(digits = 4)
+```
+
+```{r q8-grouped-data}
+df_q8_counts <-
+  data8 %>%
+  group_by(
     subject_age,
     subject_race,
     subject_sex,
-    arrest_made,
     contraband_found
+  ) %>%
+  summarize(
+    total = n(),
+    arrests = sum(arrest_made),
+    non_arrests = total - arrests,
+    .groups = "drop"
+  )
+```
+
+```{r q8-task}
+fit_q8 <-
+  glm(
+    formula =
+      cbind(arrests, non_arrests) ~
+      subject_age +
+      subject_race +
+      subject_sex +
+      contraband_found,
+    data = df_q8_counts,
+    family = binomial()
   )
 
-fit_q8 <- glm(
-  arrest_made ~ subject_age + subject_race +
-    subject_sex + contraband_found,
-  data = data8,
-  family = "binomial"
-)
-
-fit_q8 %>% tidy()
+odds_table(fit_q8) %>%
+  knitr::kable(digits = 5)
 ```
+
+Before interpreting the regression coefficients, I examined the relationship between searches and recorded contraband findings.
 
 ```{r q8-check}
-df_data %>%
-  count(search_conducted, contraband_found)
+df_search_contraband <-
+  df_data %>%
+  count(
+    search_conducted,
+    contraband_found,
+    name = "recorded_stops"
+  )
+
+df_search_contraband %>%
+  knitr::kable()
 ```
 
+```{r q8-contraband-rates}
+df_contraband_arrest <-
+  df_subject %>%
+  filter(
+    !is.na(contraband_found),
+    !is.na(arrest_made)
+  ) %>%
+  group_by(contraband_found) %>%
+  summarize(
+    stops = n(),
+    arrests = sum(arrest_made),
+    arrest_rate = mean(arrest_made),
+    .groups = "drop"
+  )
+
+df_contraband_arrest %>%
+  mutate(
+    arrest_rate = scales::percent(
+      arrest_rate,
+      accuracy = 0.01
+    )
+  ) %>%
+  knitr::kable()
+```
+
+```{r q8-contraband-plot}
+df_contraband_arrest %>%
+  mutate(
+    contraband = if_else(
+      contraband_found,
+      "Contraband found",
+      "No contraband recorded as found"
+    )
+  ) %>%
+  ggplot(
+    mapping = aes(
+      x = contraband,
+      y = arrest_rate
+    )
+  ) +
+  geom_col(fill = "steelblue") +
+  geom_text(
+    aes(
+      label = scales::percent(
+        arrest_rate,
+        accuracy = 0.01
+      )
+    ),
+    vjust = -0.5
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    expand = expansion(mult = c(0, 0.15))
+  ) +
+  labs(
+    title = "Arrest Rate by Recorded Contraband Outcome",
+    x = NULL,
+    y = "Arrest rate"
+  )
+```
+
+I then fitted the baseline model using the same grouped observations as the model with contraband.
+
 ```{r q8-baseline}
-fit_before <- glm(
-  arrest_made ~ subject_age + subject_race + subject_sex,
-  data = data8,
-  family = "binomial"
-)
+fit_before <-
+  glm(
+    formula =
+      cbind(arrests, non_arrests) ~
+      subject_age +
+      subject_race +
+      subject_sex,
+    data = df_q8_counts,
+    family = binomial()
+  )
+
+odds_table(fit_before) %>%
+  knitr::kable(digits = 5)
 ```
 
 ```{r q8-compare}
-before <- fit_before %>%
-  tidy() %>%
-  filter(str_detect(term, "^subject_race")) %>%
-  select(term, estimate) %>%
-  rename(before = estimate)
-
-after <- fit_q8 %>%
-  tidy() %>%
-  filter(str_detect(term, "^subject_race")) %>%
-  select(term, estimate) %>%
-  rename(after = estimate)
-
-compare <- before %>%
-  inner_join(after, by = "term") %>%
-  mutate(
-    change = after - before,
-    before_odds = exp(before),
-    after_odds = exp(after)
+before <-
+  odds_table(fit_before) %>%
+  filter(
+    str_detect(term, "^subject_race")
+  ) %>%
+  transmute(
+    term,
+    before = estimate,
+    before_odds = odds_ratio,
+    before_lower = lower,
+    before_upper = upper
   )
 
-compare
+after <-
+  odds_table(fit_q8) %>%
+  filter(
+    str_detect(term, "^subject_race")
+  ) %>%
+  transmute(
+    term,
+    after = estimate,
+    after_odds = odds_ratio,
+    after_lower = lower,
+    after_upper = upper
+  )
+
+compare <-
+  before %>%
+  inner_join(
+    after,
+    by = "term"
+  ) %>%
+  mutate(
+    change = after - before,
+    odds_ratio_change =
+      after_odds - before_odds,
+    change_in_absolute_coefficient =
+      abs(after) - abs(before)
+  )
+
+compare %>%
+  knitr::kable(digits = 5)
 ```
 
 ```{r q8-plot}
-compare %>%
-  select(term, before_odds, after_odds) %>%
-  pivot_longer(
-    cols = c(before_odds, after_odds),
-    names_to = "model",
-    values_to = "odds"
-  ) %>%
-  mutate(
-    term = str_remove(term, "^subject_race"),
-    model = recode(
-      model,
-      before_odds = "without contraband",
-      after_odds = "with contraband"
+df_q8_plot <-
+  bind_rows(
+    compare %>%
+      transmute(
+        race = str_remove(
+          term,
+          "^subject_race"
+        ),
+        model = "Without contraband",
+        odds_ratio = before_odds,
+        lower = before_lower,
+        upper = before_upper
+      ),
+    compare %>%
+      transmute(
+        race = str_remove(
+          term,
+          "^subject_race"
+        ),
+        model = "With contraband",
+        odds_ratio = after_odds,
+        lower = after_lower,
+        upper = after_upper
+      )
+  )
+
+df_q8_plot %>%
+  ggplot(
+    mapping = aes(
+      x = race,
+      y = odds_ratio,
+      color = model
     )
-  ) %>%
-  ggplot(aes(x = term, y = odds, fill = model)) +
-  geom_col(position = "dodge") +
-  geom_hline(yintercept = 1, linetype = "dashed") +
-  scale_fill_manual(values = c("#194C7D", "#8DBBD5")) +
+  ) +
+  geom_hline(
+    yintercept = 1,
+    linetype = "dashed",
+    color = "gray50"
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = lower,
+      ymax = upper
+    ),
+    position = position_dodge(width = 0.5),
+    width = 0.15
+  ) +
+  geom_point(
+    position = position_dodge(width = 0.5),
+    size = 3
+  ) +
+  scale_color_manual(
+    values = c(
+      "Without contraband" = "steelblue",
+      "With contraband" = "darkorange"
+    )
+  ) +
   labs(
-    title = "racial differences in arrest odds",
-    x = "race",
-    y = "odds ratio compared to white subjects",
-    fill = "model"
+    title = "Estimated Racial Differences in Arrest Odds",
+    x = "Recorded race",
+    y = "Odds ratio relative to white subjects",
+    color = "Model"
   )
 ```
 
-**Observations**:
+I also examined the estimated coefficient associated with recorded contraband findings.
 
-- how does controlling for found contraband affect the subject race terms in the model?
-  - before including contraband, the black subject coefficient was `r round(compare$before[compare$term == "subject_raceblack"], 3)`. after including contraband, it became `r round(compare$after[compare$term == "subject_raceblack"], 3)`.
-  - before including contraband, the hispanic subject coefficient was `r round(compare$before[compare$term == "subject_racehispanic"], 3)`. after including contraband, it became `r round(compare$after[compare$term == "subject_racehispanic"], 3)`.
-  - `r if(all(abs(compare$after) < abs(compare$before))) "both coefficients move closer to zero after including contraband, meaning that the estimated differences in arrest odds become smaller." else if(all(abs(compare$after) > abs(compare$before))) "both coefficients move further away from zero after including contraband, meaning that the estimated differences in arrest odds become larger." else "including contraband affects the estimated differences in arrest odds differently across the racial groups."`
-  - i also made sure that both models used the same set of observations so that the comparison was not affected by removing different rows.
-  - these changes alone do not tell us whether the differences are caused by contraband or whether other factors are involved.
+```{r q8-selection-comparison}
+df_q8_selection <- bind_rows(
+  odds_table(fit_q7) %>% mutate(model = "All eligible stops", stops = nrow(df_model)),
+  odds_table(fit_before) %>% mutate(model = "Contraband-complete subset", stops = nrow(data8)),
+  odds_table(fit_q8) %>% mutate(model = "Same subset, with contraband", stops = nrow(data8))
+) %>%
+  filter(str_detect(term, "^subject_race")) %>%
+  select(model, stops, term, odds_ratio, lower, upper)
 
-- what does the finding of contraband tell us about the stop?
-  - it tells us that the police recorded finding something classified as contraband during the stop.
-  - this could help explain why an arrest was made in some cases.
+knitr::kable(df_q8_selection, digits = 4)
+```
 
-- what does it not tell us about the stop?
-  - it does not tell us whether every person who was stopped was equally likely to be searched.
-  - it does not tell us whether someone who was not searched actually had contraband.
-  - it also does not necessarily tell us the type or amount of contraband or whether it was the reason for the arrest.
-  - because finding contraband depends partly on police decisions about who to search, it is not a perfect way to measure whether someone committed an offense.
+Contraband information is available only for searched stops in this dataset, as the search-by-contraband table shows. The full arrest model uses `r format(nrow(df_model), big.mark = ",")` stops; the contraband-complete models use `r format(nrow(data8), big.mark = ",")` stops (`r scales::percent(nrow(data8) / nrow(df_model), accuracy = 0.01)` of the eligible full sample). Most of the change from the original racial odds ratios occurs when we restrict the analysis to the searched subset, before adding contraband. The final two rows for each race compare the same records, isolating the model specification change from the sample change. This remains an observational comparison; selection into searches and noncollapsibility of odds ratios prevent causal interpretation.
 
-### __q9__ go deeper by posing another question and fitting another model.
+```{r q8-contraband-effect}
+df_contraband_effect <-
+  odds_table(fit_q8) %>%
+  filter(
+    str_detect(term, "^contraband_found")
+  )
 
-**question**:
+df_contraband_effect %>%
+  knitr::kable(digits = 5)
+```
 
-does the probability of being searched during a police stop vary across racial groups even after accounting for age and sex?
+Both models were fitted using the same records, so I can also compare their likelihood-based measures of fit.
+
+```{r q8-model-comparison}
+df_q8_models <-
+  tibble(
+    model = c(
+      "Without contraband",
+      "With contraband"
+    ),
+    represented_stops = c(
+      sum(df_q8_counts$total),
+      sum(df_q8_counts$total)
+    ),
+    AIC = c(
+      AIC(fit_before),
+      AIC(fit_q8)
+    ),
+    residual_deviance = c(
+      deviance(fit_before),
+      deviance(fit_q8)
+    ),
+    converged = c(
+      fit_before$converged,
+      fit_q8$converged
+    )
+  )
+
+df_q8_models %>%
+  knitr::kable(digits = 2)
+```
+
+```{r q8-likelihood-comparison}
+anova(
+  fit_before,
+  fit_q8,
+  test = "Chisq"
+)
+```
+
+**Observations:**
+
+- How does controlling for found contraband affect the subject race terms in the model?
+
+  - Before including contraband, the black subject coefficient was `r round(compare$before[compare$term == "subject_raceblack"], 4)`.
+
+  - After including contraband, the coefficient became `r round(compare$after[compare$term == "subject_raceblack"], 4)`.
+
+  - The corresponding odds ratio changed from `r round(compare$before_odds[compare$term == "subject_raceblack"], 3)` to `r round(compare$after_odds[compare$term == "subject_raceblack"], 3)`.
+
+  - Before including contraband, the Hispanic subject coefficient was `r round(compare$before[compare$term == "subject_racehispanic"], 4)`.
+
+  - After including contraband, the coefficient became `r round(compare$after[compare$term == "subject_racehispanic"], 4)`.
+
+  - The corresponding odds ratio changed from `r round(compare$before_odds[compare$term == "subject_racehispanic"], 3)` to `r round(compare$after_odds[compare$term == "subject_racehispanic"], 3)`.
+
+  - `r if (all(abs(compare$after) < abs(compare$before))) "Both coefficients move closer to zero after including contraband, meaning that the estimated differences in arrest odds become smaller." else if (all(abs(compare$after) > abs(compare$before))) "Both coefficients move further away from zero after including contraband, meaning that the estimated differences in arrest odds become larger." else "Including contraband affects the estimated differences in arrest odds differently across the racial groups."`
+
+  - The comparison is based on `r format(nrow(data8), big.mark = ",")` recorded stops.
+
+  - Both models use the same observations, so the differences between their coefficients cannot be attributed to using different subsets of the data.
+
+  - However, logistic regression odds ratios can change when additional predictors are included even in the absence of confounding. This property is known as noncollapsibility.
+
+  - Therefore, the change in the race coefficients cannot be directly interpreted as the proportion of racial differences in arrests caused by contraband.
+
+- What does the finding of contraband tell us about the stop?
+
+  - It tells us that the police recorded finding something classified as contraband during the stop.
+
+  - The estimated odds ratio associated with finding contraband is `r round(df_contraband_effect$odds_ratio[1], 3)` when holding age, race, and sex constant.
+
+  - The observed arrest rate for stops where contraband was recorded as found is `r scales::percent(df_contraband_arrest$arrest_rate[df_contraband_arrest$contraband_found == TRUE], accuracy = 0.01)`.
+
+  - The corresponding rate for stops where contraband was recorded as not found is `r scales::percent(df_contraband_arrest$arrest_rate[df_contraband_arrest$contraband_found == FALSE], accuracy = 0.01)`.
+
+  - Recorded contraband findings may be relevant to why an arrest was made, but the model does not establish the causal relationship between these events.
+
+- What does it not tell us about the stop?
+
+  - It does not tell us whether every person who was stopped was equally likely to be searched.
+
+  - It does not tell us whether someone who was not searched actually possessed contraband.
+
+  - A recorded value of false does not necessarily establish that no contraband was present.
+
+  - It also does not necessarily tell us the type or amount of contraband or whether finding contraband was the reason for the arrest.
+
+  - Since finding contraband depends partly on police decisions about whom to search, it is not a neutral measure of whether someone committed an offense.
+
+  - Including contraband in a regression model may also introduce selection-related complications because it describes an event that can occur after the stop begins.
+
+  - The model with contraband is useful for describing associations between recorded stop outcomes, but it should not be interpreted as proving that the differences in arrest rates are justified or unjustified.
+
+  - To better understand these relationships, I would want information about the reason for each search, when the search took place relative to the arrest, what evidence was available before the search, and the type of contraband recorded.
+
+### **q9** Go deeper: Pose at least one more question about the data and fit at least one more model in support of answering that question.
+
+**Research question:**
+
+Does the probability of being searched during a police stop vary across racial groups even after accounting for age and sex?
+
+I chose this question because the discovery of contraband depends partly on whether a person is searched.
+
+If search rates differ across groups, this could be important when interpreting the relationships examined in the previous question.
+
+I will use logistic regression with `search_conducted` as the response variable.
 
 ```{r q9-data}
-search <- data %>%
+search <-
+  df_subject %>%
   filter(
-    !is.na(search_conducted),
-    !is.na(subject_age),
-    !is.na(subject_sex)
+    subject_race %in% c(
+      "white",
+      "black",
+      "hispanic"
+    ),
+    is.finite(subject_age),
+    subject_age >= 0,
+    !is.na(subject_sex),
+    !is.na(search_conducted)
+  ) %>%
+  mutate(
+    subject_race = factor(
+      subject_race,
+      levels = c(
+        "white",
+        "black",
+        "hispanic"
+      )
+    ),
+    subject_sex = factor(subject_sex)
+  )
+
+tibble(
+  original_stops = nrow(df_data),
+  search_model_stops = nrow(search),
+  searched_stops = sum(search$search_conducted),
+  observed_search_rate = mean(search$search_conducted)
+) %>%
+  knitr::kable(digits = 4)
+```
+
+Unlike the arrest models, this model does not require a known arrest outcome. I retained records with known search outcomes and the predictor information needed for this specific research question.
+
+```{r q9-grouped-data}
+df_search_counts <-
+  search %>%
+  group_by(
+    subject_age,
+    subject_race,
+    subject_sex
+  ) %>%
+  summarize(
+    total = n(),
+    searched = sum(search_conducted),
+    not_searched = total - searched,
+    .groups = "drop"
   )
 ```
 
 ```{r q9-task}
-fit_q9 <- glm(
-  search_conducted ~ subject_age + subject_race + subject_sex,
-  data = search,
-  family = "binomial"
-)
+fit_q9 <-
+  glm(
+    formula =
+      cbind(searched, not_searched) ~
+      subject_age +
+      subject_race +
+      subject_sex,
+    data = df_search_counts,
+    family = binomial()
+  )
 
-fit_q9 %>% tidy()
+summary(fit_q9)
+
+odds_table(fit_q9) %>%
+  knitr::kable(digits = 5)
 ```
 
 ```{r q9-odds}
-search_fit <- fit_q9 %>%
-  tidy() %>%
-  filter(str_detect(term, "^subject_race")) %>%
+search_fit <-
+  odds_table(fit_q9) %>%
+  filter(
+    str_detect(term, "^subject_race")
+  ) %>%
   mutate(
-    race = str_remove(term, "^subject_race"),
-    odds_ratio = exp(estimate),
-    lower = exp(estimate - 1.96 * std.error),
-    upper = exp(estimate + 1.96 * std.error)
+    race = str_remove(
+      term,
+      "^subject_race"
+    )
+  ) %>%
+  select(
+    race,
+    estimate,
+    odds_ratio,
+    lower,
+    upper,
+    p.value
   )
 
-search_fit
+search_fit %>%
+  knitr::kable(digits = 5)
 ```
 
 ```{r q9-plot}
-ggplot(search_fit, aes(x = race, y = odds_ratio)) +
-  geom_point(size = 3, color = "#194C7D") +
-  geom_errorbar(
-    aes(ymin = lower, ymax = upper),
-    width = 0.15,
-    color = "#194C7D"
+search_fit %>%
+  ggplot(
+    mapping = aes(
+      x = race,
+      y = odds_ratio
+    )
   ) +
-  geom_hline(yintercept = 1, linetype = "dashed") +
+  geom_hline(
+    yintercept = 1,
+    linetype = "dashed",
+    color = "gray50"
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = lower,
+      ymax = upper
+    ),
+    width = 0.15,
+    color = "steelblue"
+  ) +
+  geom_point(
+    size = 3,
+    color = "steelblue"
+  ) +
   labs(
-    title = "estimated search odds by race",
-    x = "race",
-    y = "odds ratio compared to white subjects"
+    title = "Estimated Search Odds by Race",
+    x = "Recorded race",
+    y = "Odds ratio relative to white subjects"
   )
 ```
 
+I also calculated the observed search rate for each of the three racial groups.
+
 ```{r q9-rates}
-search %>%
+df_search_rates <-
+  search %>%
   group_by(subject_race) %>%
-  summarise(
+  summarize(
     total = n(),
     searched = sum(search_conducted),
     search_rate = mean(search_conducted),
     .groups = "drop"
   )
+
+df_search_rates %>%
+  mutate(
+    search_rate = scales::percent(
+      search_rate,
+      accuracy = 0.01
+    )
+  ) %>%
+  knitr::kable()
 ```
 
-**Observations**:
+```{r q9-rate-plot}
+df_search_rates %>%
+  ggplot(
+    mapping = aes(
+      x = subject_race,
+      y = search_rate
+    )
+  ) +
+  geom_col(fill = "steelblue") +
+  geom_text(
+    aes(
+      label = scales::percent(
+        search_rate,
+        accuracy = 0.01
+      )
+    ),
+    vjust = -0.5
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    expand = expansion(mult = c(0, 0.15))
+  ) +
+  labs(
+    title = "Observed Search Rates by Race",
+    x = "Recorded race",
+    y = "Observed search rate"
+  )
+```
 
-- i wanted to look at whether different racial groups were more or less likely to be searched because finding contraband depends partly on whether a search was conducted in the first place.
-- i used a logistic regression model with search_conducted as the response variable and age, race and sex as the explanatory variables.
-- the estimated search odds for black subjects are `r round(search_fit$odds_ratio[search_fit$race == "black"], 2)` times those of white subjects of the same age and sex.
-- the estimated search odds for hispanic subjects are `r round(search_fit$odds_ratio[search_fit$race == "hispanic"], 2)` times those of white subjects of the same age and sex.
-- the dashed line in the graph represents an odds ratio of one, which means that the estimated odds of being searched are the same as those of white subjects.
-- `r if(any(search_fit$lower > 1 | search_fit$upper < 1)) "at least one of the confidence intervals does not cross one, which provides evidence of a difference in search odds under this model." else "both confidence intervals include one, so this model does not provide strong evidence of a difference in search odds."`
-- this is important when interpreting the previous model because differences in how often people are searched could affect how often contraband is discovered.
-- however, this model does not prove that race causes differences in search decisions. information about the reason for each search, the evidence available to the officer before the search and the circumstances surrounding the stop would help us better understand why these differences exist.
+To make the regression results easier to interpret, I calculated predicted search probabilities at the same age for each race and sex category.
+
+```{r q9-predicted-probabilities}
+search_reference_age <-
+  median(search$subject_age)
+
+df_search_probability <-
+  expand_grid(
+    subject_age = search_reference_age,
+    subject_race =
+      fit_q9$xlevels$subject_race,
+    subject_sex =
+      fit_q9$xlevels$subject_sex
+  )
+
+df_search_probability$predicted_probability <-
+  predict(
+    fit_q9,
+    newdata = df_search_probability,
+    type = "response"
+  )
+
+df_search_probability %>%
+  mutate(
+    predicted_probability = scales::percent(
+      predicted_probability,
+      accuracy = 0.01
+    )
+  ) %>%
+  knitr::kable()
+```
+
+```{r q9-probability-plot}
+df_search_probability %>%
+  ggplot(
+    mapping = aes(
+      x = subject_race,
+      y = predicted_probability,
+      fill = subject_sex
+    )
+  ) +
+  geom_col(
+    position = position_dodge(width = 0.8)
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent()
+  ) +
+  labs(
+    title = paste(
+      "Predicted Search Probability at Age",
+      search_reference_age
+    ),
+    x = "Recorded race",
+    y = "Predicted probability of being searched",
+    fill = "Recorded sex"
+  )
+```
+
+#### Comparing contraband findings among searched subjects
+
+I also wanted to examine the fraction of searched subjects for whom contraband was recorded as found.
+
+This is different from the overall fraction of stopped subjects for whom contraband was found because the comparison is restricted to stops involving a search.
+
+```{r q9-hit-rates}
+df_hit_rates <-
+  df_subject %>%
+  filter(
+    subject_race %in% c(
+      "white",
+      "black",
+      "hispanic"
+    ),
+    search_conducted == TRUE,
+    !is.na(contraband_found)
+  ) %>%
+  group_by(subject_race) %>%
+  summarize(
+    searches = n(),
+    contraband_findings = sum(contraband_found),
+    hit_rate = mean(contraband_found),
+    .groups = "drop"
+  )
+
+df_hit_rates %>%
+  mutate(
+    hit_rate = scales::percent(
+      hit_rate,
+      accuracy = 0.01
+    )
+  ) %>%
+  knitr::kable()
+```
+
+```{r q9-hit-rate-plot}
+df_hit_rates %>%
+  ggplot(
+    mapping = aes(
+      x = subject_race,
+      y = hit_rate
+    )
+  ) +
+  geom_col(fill = "steelblue") +
+  geom_text(
+    aes(
+      label = scales::percent(
+        hit_rate,
+        accuracy = 0.1
+      )
+    ),
+    vjust = -0.5
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    expand = expansion(mult = c(0, 0.15))
+  ) +
+  labs(
+    title = "Recorded Contraband Findings Among Searched Subjects",
+    x = "Recorded race",
+    y = "Fraction of searches with contraband found"
+  )
+```
+
+**Observations:**
+
+- I wanted to investigate whether different racial groups were more or less likely to be searched because finding contraband depends partly on whether a search was conducted in the first place.
+
+- I used a logistic regression model with `search_conducted` as the response variable and age, race, and sex as explanatory variables.
+
+- The search model represents `r format(sum(df_search_counts$total), big.mark = ",")` recorded police stops.
+
+- The observed search rate for white subjects in the model dataset is `r scales::percent(df_search_rates$search_rate[df_search_rates$subject_race == "white"], accuracy = 0.01)`.
+
+- The observed search rate for black subjects is `r scales::percent(df_search_rates$search_rate[df_search_rates$subject_race == "black"], accuracy = 0.01)`.
+
+- The observed search rate for Hispanic subjects is `r scales::percent(df_search_rates$search_rate[df_search_rates$subject_race == "hispanic"], accuracy = 0.01)`.
+
+- After accounting for age and sex, the estimated search odds for black subjects are `r round(search_fit$odds_ratio[search_fit$race == "black"], 3)` times those of white subjects.
+
+- The estimated search odds for Hispanic subjects are `r round(search_fit$odds_ratio[search_fit$race == "hispanic"], 3)` times those of white subjects.
+
+- The model-based 95% confidence interval for the black subject odds ratio extends from `r round(search_fit$lower[search_fit$race == "black"], 3)` to `r round(search_fit$upper[search_fit$race == "black"], 3)`.
+
+- The corresponding interval for the Hispanic subject odds ratio extends from `r round(search_fit$lower[search_fit$race == "hispanic"], 3)` to `r round(search_fit$upper[search_fit$race == "hispanic"], 3)`.
+
+- The dashed horizontal line in the odds ratio graph represents an odds ratio of one, which corresponds to equal estimated search odds relative to white subjects of the same age and sex.
+
+- `r if (all(search_fit$lower > 1 | search_fit$upper < 1)) "Both model-based confidence intervals exclude one, providing evidence of differences in search odds under the assumptions of the fitted model." else if (any(search_fit$lower > 1 | search_fit$upper < 1)) "At least one of the model-based confidence intervals excludes one, providing evidence of a difference in search odds for that comparison." else "Both confidence intervals include one, so the model does not provide strong evidence of a difference in search odds for these comparisons."`
+
+- Because the dataset is large, even small associations can be statistically significant. The sizes of the estimated effects are therefore important in addition to the p-values.
+
+- Among searches with recorded contraband outcomes, the highest observed contraband hit rate is for `r df_hit_rates$subject_race[which.max(df_hit_rates$hit_rate)]` subjects, at approximately `r scales::percent(max(df_hit_rates$hit_rate), accuracy = 0.1)`.
+
+- The lowest observed contraband hit rate is for `r df_hit_rates$subject_race[which.min(df_hit_rates$hit_rate)]` subjects, at approximately `r scales::percent(min(df_hit_rates$hit_rate), accuracy = 0.1)`.
+
+- These hit rates only describe subjects who were searched and had a recorded contraband outcome. They do not estimate the prevalence of contraband possession across all stopped subjects.
+
+- Differences in hit rates do not independently establish whether police applied different search thresholds. The distributions of risk and circumstances among searched subjects may also differ across groups.
+
+- The search analysis is important when interpreting the previous model because differences in search decisions can affect how often contraband is discovered.
+
+- However, the model does not prove that race causes differences in search decisions.
+
+- Information about the reason for each search, the evidence available to the officer before the search, the applicable legal circumstances, and the identity of the officer would help investigate why these differences exist.
+
+- Officer information could also help account for similarities between stops conducted by the same officer, rather than assuming that every observation is independent.
+
+# Summary of Model Results
+
+To bring together the different parts of the analysis, I compared the estimated racial odds ratios from the arrest and search models.
+
+```{r final-model-comparison}
+df_final_comparison <-
+  bind_rows(
+    odds_table(fit_q7) %>%
+      filter(
+        str_detect(term, "^subject_race")
+      ) %>%
+      mutate(
+        model = "Arrest: age, race, sex"
+      ),
+    odds_table(fit_before) %>%
+      filter(
+        str_detect(term, "^subject_race")
+      ) %>%
+      mutate(
+        model = "Arrest: contraband-complete subset"
+      ),
+    odds_table(fit_q8) %>%
+      filter(
+        str_detect(term, "^subject_race")
+      ) %>%
+      mutate(
+        model = "Arrest: including contraband"
+      ),
+    odds_table(fit_q9) %>%
+      filter(
+        str_detect(term, "^subject_race")
+      ) %>%
+      mutate(
+        model = "Search: age, race, sex"
+      )
+  ) %>%
+  mutate(
+    race = str_remove(
+      term,
+      "^subject_race"
+    )
+  ) %>%
+  select(
+    model,
+    race,
+    estimate,
+    odds_ratio,
+    lower,
+    upper
+  )
+
+df_final_comparison %>%
+  knitr::kable(digits = 4)
+```
+
+```{r final-model-plot, fig.width=10, fig.height=7}
+df_final_comparison %>%
+  ggplot(
+    mapping = aes(
+      x = model,
+      y = odds_ratio,
+      color = race
+    )
+  ) +
+  geom_hline(
+    yintercept = 1,
+    linetype = "dashed",
+    color = "gray50"
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = lower,
+      ymax = upper
+    ),
+    position = position_dodge(width = 0.5),
+    width = 0.15
+  ) +
+  geom_point(
+    position = position_dodge(width = 0.5),
+    size = 3
+  ) +
+  coord_flip() +
+  labs(
+    title = "Comparison of Arrest and Search Regression Models",
+    x = "Model",
+    y = "Odds ratio relative to white subjects",
+    color = "Recorded race"
+  )
+```
+
+The final comparison brings together the estimated associations from the different models.
+
+However, the arrest and search models have different response variables and may use different subsets of observations. Their odds ratios should therefore not be interpreted as directly interchangeable measurements of the same outcome.
 
 # Conclusion
 
-overall, this analysis helped me understand how age, sex and race relate to the outcomes of police stops in massachusetts. i also looked at how including information about contraband changes the estimated relationship between race and arrest odds.
+Overall, this analysis helped me understand how age, sex, and race are associated with the outcomes of recorded police stops in Massachusetts.
 
-one of the main limitations of this dataset is that it only tells us about recorded police stops. it does not provide a complete picture of everyone driving in massachusetts or all of the information that police officers had when making their decisions.
+The exploratory analysis showed that observed arrest rates differ across demographic groups. Logistic regression allowed me to examine these relationships while accounting for age and sex.
 
-because of this, the models are useful for identifying relationships in the data, but they cannot tell us exactly what caused those relationships.
+I also learned that logistic regression coefficients represent changes in log odds rather than direct changes in probability. Exponentiating the coefficients made it easier to compare the estimated odds across different groups, while calculating predicted probabilities helped me understand what these associations mean in more familiar terms.
 
-## Further Reading
+Changing the reference category demonstrated that we can express the same model in different ways without changing its fitted predictions.
 
-- Stanford Open Policing Project [findings](https://openpolicing.stanford.edu/findings/).
+The contraband analysis showed why it is important to use the same observations when comparing regression models. It also highlighted the difficulties of interpreting a variable that depends on police decisions made during a stop.
+
+Finally, investigating search outcomes helped me examine another part of the process that can influence whether contraband is discovered and whether an arrest is made.
+
+One of the main limitations of this dataset is that it only describes recorded police stops. It does not provide a complete picture of everyone driving in Massachusetts or all the information police officers had when making their decisions.
+
+The models also do not account for every relevant factor, including differences in stop circumstances, repeated observations, the decisions of individual officers, and possible changes in policing practices over time.
+
+Because of these limitations, the models are useful for identifying and quantifying relationships in the recorded data, but they cannot independently establish what caused those relationships.
+
+# Further Reading
+
+- Stanford Open Policing Project. [Dataset downloads](https://openpolicing.stanford.edu/data/).
+
+- Stanford Open Policing Project. [Research findings](https://openpolicing.stanford.edu/findings/).
